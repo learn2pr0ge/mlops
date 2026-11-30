@@ -1,21 +1,60 @@
-# Система кредитного скоринга
+# Система кредитного скоринга — промышленное развёртывание (MLOps)
 
-Учебный проект по дисциплине MLOps. Модель предсказывает дефолт клиента (вернет кредит или нет)
-по датасету UCI Credit Card. Весь путь собран в один пайплайн: загрузка и очистка данных,
-фичеринг, валидация через Great Expectations, обучение пяти моделей с логированием в MLflow,
-версионирование через DVC и отдача предсказаний через FastAPI в Docker.
+Итоговый проект трека «Автоматизация процессов доставки и развёртывания ML-моделей».
+Модель предсказывает дефолт клиента (вернёт кредит или нет) по датасету UCI Credit Card.
+Учебный скоринг из прошлого курса превращаем в промышленную систему с полным MLOps-циклом:
+нейросеть → ONNX и оптимизация → Terraform → Docker/Kubernetes → CI/CD → мониторинг →
+дрифт и версии моделей → автопереобучение.
+
+## Статус проекта
+
+Делаем по этапам, строго по порядку. Галочка — этап сдан (критерий готовности подтверждён).
+
+| Этап | Что | Баллы | Статус |
+|------|-----|-------|--------|
+| 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | в работе |
+| 2 | Terraform на бумаге (Yandex Cloud) | 7 | запланировано |
+| 3 | Контейнеризация и Kubernetes | 8 | запланировано |
+| 4 | CI/CD | 5 | частично (есть базовый CI) |
+| 5 | Мониторинг | 8 | запланировано |
+| 6 | Дрифт и версии моделей | 7 | запланировано |
+| 7 | Переобучение (Airflow) | 5 | запланировано |
+| 8 | Документация | 5 | в работе (этот README) |
+
+Разделы по новым этапам добавляются в README по мере выполнения.
+
+## Стек и версии
+
+| Инструмент | Версия | Для чего |
+|------------|--------|----------|
+| Python | 3.13 | основной язык |
+| PyTorch | 2.15 | нейросеть (MLP) |
+| ONNX / onnxruntime | 1.23 / 1.32 | конвертация и инференс |
+| scikit-learn | 1.9 | классические модели, препроцессинг |
+| CatBoost / XGBoost | 1.2 / 3.4 | бустинги в сравнении моделей |
+| MLflow | 3.17 | трекинг экспериментов |
+| DVC | 3.67 | версионирование данных и моделей |
+| Great Expectations | 1.24 | валидация данных |
+| FastAPI / uvicorn | 0.143 / 0.54 | API предсказаний |
+| Docker | — | контейнеризация |
+
+Полный список зависимостей с версиями — в `requirements.txt`.
 
 ## Архитектура проекта
 
 ```
-credit-scoring-model/
+credit-card-clients/
 ├── .github/
 │   └── workflows/
 │       └── ci-cd.yml          # CI/CD пайплайн (линтеры, валидация данных, тесты)
 ├── data/                      # Данные (версионируются DVC, в git не лежат)
-│   ├── raw/                   # Сырые данные + очищенный датасет
+│   ├── raw/                   # Сырые данные + очищенный датасет (23 признака + target)
 │   ├── expectations/          # Датасет с фичами для проверки Great Expectations
 │   └── processed/             # Финальный датасет + X_train.csv/X_test.csv (для дрифта)
+├── docs/
+│   ├── WIKI.md                # Полное описание задания и разбор примеров курса
+│   ├── STYLE.md               # Выжимка стиля кода проекта
+│   └── PROGRESS.md            # Чек-лист шагов по этапам
 ├── metrics/
 │   └── metrics.json           # Метрики лучшей модели для DVC
 ├── models/
@@ -26,20 +65,17 @@ credit-scoring-model/
 │   ├── run_pipeline.py        # Прогоняет полный пайплайн (данные + обучение)
 │   ├── data/
 │   │   ├── make_dataset.py    # Загрузка и очистка данных
-│   │   ├── validation.py      # Валидация данных через Great Expectations
-│   │   └── README.md
+│   │   └── validation.py      # Валидация данных через Great Expectations
 │   ├── features/
-│   │   ├── build_features.py  # Фичеринг (новые признаки)
-│   │   └── README.md
+│   │   └── build_features.py  # Фичеринг (новые признаки)
 │   ├── models/
 │   │   ├── pipeline.py        # Sklearn pipeline (препроцессинг + модель)
-│   │   ├── train.py           # Обучение моделей, MLflow, выбор лучшей
-│   │   └── README.md
+│   │   ├── train.py           # Обучение sklearn-моделей, MLflow, выбор лучшей
+│   │   └── nn.py              # Нейросеть на PyTorch (этап 1.1)
 │   └── api/
 │       ├── api_model.py       # FastAPI приложение с endpoint /predict
 │       ├── detect_drift.py    # Детекция дрифта данных (KS-тест, хи-квадрат)
-│       ├── check_api.py       # Нагрузочная отправка запросов на /predict
-│       └── README.md
+│       └── check_api.py       # Нагрузочная отправка запросов на /predict
 ├── tests/                     # Pytest тесты
 ├── Dockerfile                 # Образ с FastAPI приложением
 ├── Makefile                   # Удобные команды (data, train, serve, test, lint)
@@ -54,10 +90,10 @@ credit-scoring-model/
 
 ## Быстрый старт
 
-### Запуск докер контейнера с API предсказания модели через start.sh (Linux, одной командой)
+### Вариант A: Docker через start.sh (Linux, одной командой)
 
 Скрипт сам поставит wget и docker если их нет, скачает датасет и готовую модель `model.pkl`
-с GitHub Releases (модель не обучается, а скачивается), соберет и запустит контейнер.
+с GitHub Releases, соберёт и запустит контейнер.
 
 ```bash
 git clone https://github.com/learn2pr0ge/credit-card-clients/
@@ -66,103 +102,71 @@ chmod +x start.sh
 ./start.sh
 ```
 
-После запуска API будет доступно на http://localhost (порт 80 проброшен на 8000 контейнера).
+После запуска API доступно на http://localhost (порт 80 проброшен на 8000 контейнера).
 
-### Локальный train модели
+### Вариант B: локальное обучение
 
-Создаем окружение
-
-```aiignore
+```bash
 git clone https://github.com/learn2pr0ge/credit-card-clients/
 cd credit-card-clients
 python -m venv csm_venv
 source csm_venv/bin/activate
-```
-
-Устанавливаем зависимости
-
-```aiignore
 pip install -r requirements.txt
 ```
 
-Запуск полного Pipeline
+Полный пайплайн подготовки данных и обучения:
 
-```aiignore
-cd src
-python run_pipeline.py
+```bash
+python src/run_pipeline.py
 ```
 
-Запуск Uvicorn для подъема API endpoint. *Запускать только так чтобы не было ошибок загрузок модулей*  
-**Запускать только из корня проекта**
-```aiignore
-cd ..
+Запуск API (из корня проекта):
+
+```bash
 python -m uvicorn src.api.api_model:app --port 8000 --reload
 ```
 
-Нагрузочная отправка запросов на /predict (детекция дрифта выполняется на стороне API)
-
-```aiignore
-cd src/api
-python check_api.py
-```
-
-
-### Локально через Makefile
+### Вариант C: через Makefile
 
 ```bash
-# Ставим зависимости
-make requirements
-
-# Скачиваем датасет в data/raw
-make data
-
-# Полный пайплайн: make_dataset -> build_features -> validation -> train
-# (run_pipeline.py прогоняет подготовку данных и обучение моделей)
-make prepare
-
-# Обучение моделей отдельно (если данные уже подготовлены)
-make train
-
-# Запуск FastAPI локально
-make serve
+make requirements   # Ставим зависимости
+make data           # Скачиваем датасет в data/raw
+make prepare        # Полный пайплайн: make_dataset -> build_features -> validation -> train
+make train          # Обучение sklearn-моделей отдельно (если данные готовы)
+make serve          # Запуск FastAPI локально
 ```
 
-### Docker вручную
+Docker вручную:
 
 ```bash
-# Сборка образа
-make docker-build
-
-# Запуск контейнера на 8000 порту
-make docker-run
+make docker-build   # Сборка образа
+make docker-run     # Запуск контейнера на 8000 порту
 ```
 
 ### Вариант D: DVC pipeline
 
-Прогоняет весь пайплайн (подготовка данных + обучение) по стадиям из dvc.yaml.
+Прогоняет весь пайплайн (подготовка данных + обучение) по стадиям из `dvc.yaml`.
 
 ```bash
 dvc repro
+dvc status
 ```
 
-## Пайплайн обработки данных и обучения
+## Пайплайн данных и обучения
 
-Полный пайплайн собран в `src/run_pipeline.py` и идет по шагам:
+Полный пайплайн собран в `src/run_pipeline.py` и идёт по шагам:
 
-1. `src/data/make_dataset.py` — загрузка сырого датасета, очистка (дроп ID, фикс значений
-   MARRIAGE и EDUCATION, переименование PAY_0 в PAY_1 и таргета, нормализация PAY_*).
-2. `src/features/build_features.py` — фичеринг: новые признаки SE_MA, AgeBin, SE_AG,
-   Client_1..6, Avg_exp_1..5.
+1. `src/data/make_dataset.py` — загрузка сырого датасета, очистка (дроп ID, фикс MARRIAGE
+   и EDUCATION, переименование PAY_0 в PAY_1 и таргета, нормализация PAY_*).
+2. `src/features/build_features.py` — фичеринг: SE_MA, AgeBin, SE_AG, Client_1..6, Avg_exp_1..5.
 3. `src/data/validation.py` — валидация через Great Expectations (диапазоны, типы, отсутствие null).
 4. `src/models/train.py` — обучение моделей, логирование в MLflow, выбор лучшей.
 
-Поэтому `make prepare` (и стадия `prepare` в DVC) запускает весь путь, включая обучение.
-
 Обучение в `src/models/train.py`: разбивка train/test (test_size=0.2), sklearn pipeline с
 препроцессингом, обучение 5 моделей, GridSearch для Random Forest, логирование в MLflow,
-выбор лучшей модели по ROC-AUC и сохранение model.pkl + metrics.json.
+выбор лучшей по ROC-AUC и сохранение `model.pkl` + `metrics.json`.
 
-## Модель и результаты
+### Результаты sklearn-моделей
 
 Обучаются и сравниваются 5 моделей. Лучшая по ROC-AUC сохраняется в `models/model.pkl`.
 
@@ -174,17 +178,91 @@ dvc repro
 | XGBoost | 0.7647 |
 | Logistic Regression | 0.7500 |
 
-Итоговая лучшая модель — **Gradient Boosting**:
+Итоговая лучшая модель — **Gradient Boosting**: accuracy 0.8193, precision 0.6606,
+recall 0.3587, f1 0.4650, ROC-AUC 0.7814. ROC-кривая логируется в MLflow как артефакт.
+
+## Этап 1. Подготовка модели
+
+Цель этапа — подготовить нейросеть и оптимизировать её для продакшена: обучить PyTorch MLP,
+конвертировать в ONNX, проверить корректность конвертации, квантовать в INT8 и замерить
+бенчмарки latency/throughput на разных конфигурациях CPU.
+
+### 1.1 Нейросеть (сделано)
+
+Нейросеть на PyTorch в `src/models/nn.py` — MLP 23→64→32→16→1
+(Linear + BatchNorm + ReLU + Dropout 0.3 в каждом блоке). Учится на сырых 23 признаках
+из `data/raw/credit-scoring-model-cleaned.csv` (без фичеринга), лосс
+`BCEWithLogitsLoss(pos_weight)` учитывает дисбаланс классов (~22% дефолтов).
+
+Запуск:
+
+```bash
+make train-nn
+# или напрямую
+python src/models/nn.py
+```
+
+Что делает скрипт:
+
+- разбивка train/test (test_size=0.2, stratify), `StandardScaler` обучается только на train;
+- обучение 50 эпох (Adam, lr=1e-2), метрики на test логируются в MLflow
+  в отдельный эксперимент `credit-scoring-nn`;
+- веса сети сохраняются в `models/model.pt` (state_dict), scaler — в `models/scaler.pkl`;
+  оба файла под DVC (в git лежат только `.dvc`-файлы).
+
+Результат на test:
 
 | Метрика | Значение |
 |---------|----------|
-| accuracy | 0.8193 |
-| precision | 0.6606 |
-| recall | 0.3587 |
-| f1-score | 0.4650 |
-| ROC-AUC | 0.7814 |
+| accuracy | 0.7475 |
+| precision | 0.4490 |
+| recall | 0.6240 |
+| f1-score | 0.5222 |
+| ROC-AUC | **0.7718** |
 
-ROC-кривая сохраняется как артефакт (`roc_curve.png`) и логируется в MLflow.
+ROC-AUC нейросети (~0.77) сопоставим с классическими моделями (~0.78). У нейросети выше
+recall — она ловит больше реальных дефолтов, что важно для скоринга. Точные числа
+метрик меняются от прогона к прогону (обучение NN недетерминировано).
+
+### 1.2 Экспорт в ONNX (сделано)
+
+Экспорт нейросети в ONNX в `src/models/onnx_conversion.py`. Архитектура `Net`
+импортируется из `nn.py`, чтобы не дублировать её в двух местах.
+
+Нормализация вшита внутрь ONNX: обёртка `ExportWrapper` делает `(x - mean) / scale`,
+прогоняет сеть и применяет `sigmoid`. Поэтому ONNX-модель принимает **сырые 23 признака**
+и сразу отдаёт вероятность дефолта — scaler не нужно тащить отдельно в API.
+
+Запуск:
+
+```bash
+make onnx
+# или напрямую
+python src/models/onnx_conversion.py
+```
+
+Что делает скрипт:
+
+- загружает веса `models/model.pt` и `models/scaler.pkl`, собирает `ExportWrapper` в `eval()`
+  (важно для BatchNorm/Dropout, иначе выход неверный);
+- экспортирует в `models/model.onnx` через `torch.onnx.export` с динамическим батчем
+  (`dynamic_axes` по оси 0), `opset_version=17`;
+- проверяет граф через `onnx.checker.check_model` и печатает `ONNX export OK`.
+
+Используется старый TorchScript-экспортёр (`dynamo=False`): новый (dynamo) в torch 2.15
+требует отдельный пакет `onnxscript`, а для простого MLP старый экспортёр надёжнее и не
+тянет лишнюю зависимость. Модель `models/model.onnx` под DVC (в git — только `.dvc`-файл).
+
+Тесты в `tests/test_onnx.py` (запуск `make test` или `pytest tests/test_onnx.py`): модель
+строится на лету (рандомные веса `Net` + scaler), экспорт идёт в память. Проверяют
+`ExportWrapper` (форма выхода, диапазон `[0, 1]`), корректность графа (`onnx.checker`),
+динамический батч и совпадение выходов PyTorch и ONNX.
+
+Остальные подшаги этапа 1:
+
+- **1.3 Валидация конвертации** — сравнение выходов PyTorch и ONNX *(запланировано)*.
+- **1.4 Квантование** — INT8, таблица до/после *(запланировано)*.
+- **1.5 Бенчмарк и нагрузочный тест** — Locust против API с `--cpus 1/2/4`, `docs/BENCHMARK.md` *(запланировано)*.
 
 ## API (FastAPI)
 
@@ -222,69 +300,56 @@ curl -X POST http://localhost:8000/predict \
 
 ## MLflow
 
-Все эксперименты логируются в MLflow (трекинг в папку `mlruns`). Логируются параметры моделей,
-метрики (accuracy, precision, recall, f1, ROC-AUC), ROC-кривая как артефакт и сама обученная модель.
+Эксперименты логируются в MLflow (трекинг в папку `mlruns`): параметры моделей, метрики
+(accuracy, precision, recall, f1, ROC-AUC), ROC-кривая как артефакт и сама обученная модель.
 
 ```bash
-# Запуск MLflow UI
-mlflow ui
-
-# UI будет на http://localhost:5000
+mlflow ui   # UI на http://localhost:5000
 ```
 
 ## DVC
 
-Данные и модель версионируются через DVC, в git они не лежат. Пайплайн описан в `dvc.yaml`
-и состоит из двух стадий:
+Данные и модель версионируются через DVC, в git они не лежат. Пайплайн в `dvc.yaml`:
 
 - `prepare` — подготовка данных (make_dataset -> build_features -> validation)
-- `train` — обучение моделей и сохранение model.pkl + metrics.json
+- `train` — обучение моделей и сохранение `model.pkl` + `metrics.json`
 
 ```bash
-# Прогнать весь пайплайн
-dvc repro
-
-# Посмотреть статус
-dvc status
-```
-
-## Тестирование
-
-Тесты на pytest лежат в `tests/`. Покрывают фичеринг, pipeline, валидацию данных и API.
-
-```bash
-# Запуск всех тестов
-make test
-
-# Запуск с подсчетом покрытия
-make test-cov
+dvc repro    # Прогнать весь пайплайн
+dvc status   # Посмотреть статус
 ```
 
 ## Мониторинг дрифта данных
 
 Детекция дрифта реализована в `src/api/detect_drift.py` и вызывается из API при предсказаниях:
 
-- `detect_drift_ks` — тест Колмогорова-Смирнова для непрерывных признаков (LIMIT_BAL, AGE,
-  BILL_AMT*, PAY_AMT*).
-- `detect_drift_chisquare` — тест хи-квадрат для категориальных признаков (SEX, EDUCATION,
-  MARRIAGE, PAY_*).
+- `detect_drift_ks` — тест Колмогорова-Смирнова для непрерывных признаков.
+- `detect_drift_chisquare` — тест хи-квадрат для категориальных признаков.
 
 При запросах на `/predict` входные данные накапливаются и сравниваются с обучающей выборкой
 (`data/processed/X_train.csv`). Если p-value ниже порога (0.05), в лог пишется предупреждение
-о дрифте. Скрипт `src/api/check_api.py` отправляет серию запросов на `/predict` для проверки
-работы API и триггера детекции дрифта.
+о дрифте. Скрипт `src/api/check_api.py` отправляет серию запросов на `/predict` для проверки.
 
 ## CI/CD (GitHub Actions)
 
-Пайплайн `.github/workflows/ci-cd.yml` запускается на push и pull request в main. Состоит из jobs:
+Пайплайн `.github/workflows/ci-cd.yml` запускается на push и pull request в main. Jobs:
 
 - **code-quality** — проверка форматирования (black, isort) и линтинг (flake8)
-- **data-validation** — скачивание датасета, подготовка данных и валидация через Great Expectations
-- **test** — запуск pytest с подсчетом покрытия
+- **data-validation** — скачивание датасета, подготовка данных и валидация Great Expectations
+- **test** — запуск pytest с подсчётом покрытия
+
+Расширение CI (security scan, деплой в kind) — на этапе 4.
+
+## Тестирование
+
+Тесты на pytest в `tests/`: покрывают фичеринг, pipeline, валидацию данных и API.
+
+```bash
+make test       # Запуск всех тестов
+make test-cov   # Запуск с подсчётом покрытия
+```
 
 ## Разработка
-
-Полезные команды из Makefile:
 
 ```bash
 make format    # Форматирование кода (isort + black)
@@ -294,8 +359,8 @@ make clean     # Чистка кэша и артефактов тестов
 
 ## Требования к окружению
 
-- Python 3.13 (Dockerfile и CI используют 3.13; минимально 3.10+)
-- Зависимости из `requirements.txt` (`make requirements` или `pip install -r requirements.txt`)
+- Python 3.13 (Dockerfile и CI используют 3.13)
+- Зависимости из `requirements.txt` (`make requirements`)
 - Docker (для запуска контейнера)
 
 ## Лицензия

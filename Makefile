@@ -25,6 +25,16 @@ prepare:
 train:
 	$(PYTHON_INTERPRETER) src/models/train.py
 
+## Обучение нейросети (PyTorch)
+.PHONY: train-nn
+train-nn:
+	$(PYTHON_INTERPRETER) src/models/nn.py
+
+## Экспорт нейросети в ONNX
+.PHONY: onnx
+onnx:
+	$(PYTHON_INTERPRETER) src/models/onnx_conversion.py
+
 ## Прогоняем весь DVC pipeline
 .PHONY: repro
 repro:
