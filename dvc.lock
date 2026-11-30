@@ -1,0 +1,58 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python src/run_pipeline.py
+    deps:
+    - path: data/raw/UCI_Credit_Card.csv
+      hash: md5
+      md5: 940b416bb13a9b24bb5c9e1589284005
+      size: 2862995
+    - path: src/data/make_dataset.py
+      hash: md5
+      md5: 3ab856b84ea14ce039d6819f8b354fb4
+      size: 2565
+    - path: src/data/validation.py
+      hash: md5
+      md5: ecaf7b46c2a3ad7b6cfe7b73c1ea7555
+      size: 6134
+    - path: src/features/build_features.py
+      hash: md5
+      md5: 99d9c3e121c990035bd1e309dc0669eb
+      size: 4582
+    - path: src/run_pipeline.py
+      hash: md5
+      md5: 04e8928c085a730e92493e9c1cfbe9f3
+      size: 885
+    outs:
+    - path: data/expectations/credit-scoring-model-featured.csv
+      hash: md5
+      md5: 459f1bcc02d648bb3e7e3730536644d9
+      size: 6141993
+    - path: data/processed/credit-scoring-model-ready_for_model.csv
+      hash: md5
+      md5: a2984b7808f1ad91e30fa30d1c7aa8d1
+      size: 5992576
+  train:
+    cmd: python src/models/train.py
+    deps:
+    - path: data/processed/credit-scoring-model-ready_for_model.csv
+      hash: md5
+      md5: a2984b7808f1ad91e30fa30d1c7aa8d1
+      size: 5992576
+    - path: src/models/pipeline.py
+      hash: md5
+      md5: 1e3d81297a1ba859b6deadcb354e3aa3
+      size: 1419
+    - path: src/models/train.py
+      hash: md5
+      md5: 8ae20c6e957bd05bc3abed4a60f4cc9e
+      size: 12292
+    outs:
+    - path: metrics/metrics.json
+      hash: md5
+      md5: f408579032803dc2cae68caaa97b4957
+      size: 181
+    - path: models/model.pkl
+      hash: md5
+      md5: 7a0d542f918a86e1b23f3c113a1995f1
+      size: 152079
