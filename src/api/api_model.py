@@ -5,10 +5,12 @@ import sys
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+import numpy as np
+import onnxruntime as rt
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from .detect_drift import detect_drift_chisquare, detect_drift_ks
+from src.api.detect_drift import detect_drift_chisquare, detect_drift_ks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,12 +29,50 @@ path = str(path)
 path = path[:-7]
 
 
-# Загрузка модели
+# Загрузка sklearn модели
 try:
     with open(f"{path}/models/model.pkl", "rb") as f:
         model = pickle.load(f)
 except FileNotFoundError as exc:
     raise RuntimeError("Нет файла модели") from exc
+
+# Загрузка ONNX модели (INT8)
+onnx_session = None
+try:
+    onnx_model_path = f"{path}/models/model_quantized.onnx"
+    onnx_session = rt.InferenceSession(onnx_model_path, providers=["CPUExecutionProvider"])
+    logger.info("ONNX модель (INT8) загружена успешно")
+except FileNotFoundError:
+    logger.warning("ONNX модель не найдена, эндпоинт /predict-nn будет недоступен")
+except Exception as exc:
+    logger.error(f"Ошибка при загрузке ONNX модели: {exc}")
+
+# Порядок 23 признаков для ONNX модели (из data/processed/test.csv)
+FEATURES_ORDER = [
+    "LIMIT_BAL",
+    "SEX",
+    "EDUCATION",
+    "MARRIAGE",
+    "AGE",
+    "PAY_1",
+    "PAY_2",
+    "PAY_3",
+    "PAY_4",
+    "PAY_5",
+    "PAY_6",
+    "BILL_AMT1",
+    "BILL_AMT2",
+    "BILL_AMT3",
+    "BILL_AMT4",
+    "BILL_AMT5",
+    "BILL_AMT6",
+    "PAY_AMT1",
+    "PAY_AMT2",
+    "PAY_AMT3",
+    "PAY_AMT4",
+    "PAY_AMT5",
+    "PAY_AMT6",
+]
 
 
 class Client(BaseModel):
@@ -219,6 +259,34 @@ def check_drift(df: pd.DataFrame):
         return 1
 
 
+# Инференс на ONNX модели (INT8)
+def predict_nn_inference(client: Client) -> tuple:
+    """Получить предсказание от ONNX модели.
+
+    Возвращает: (default: int, probability: float)
+    """
+    if onnx_session is None:
+        raise RuntimeError("ONNX модель недоступна")
+
+    # Переименовать PAY_0 в PAY_1 (как в обучении)
+    client_dict = client.model_dump()
+    client_dict["PAY_1"] = client_dict.pop("PAY_0")
+
+    # Построить вектор 23 признаков в правильном порядке
+    features_array = np.array(
+        [client_dict[feat] for feat in FEATURES_ORDER], dtype=np.float32
+    ).reshape(1, -1)
+
+    # Инференс ONNX
+    outputs = onnx_session.run(None, {"features": features_array})
+    probability = float(outputs[0][0, 0])  # shape (1, 1)
+
+    # Решение по порогу 0.5
+    default = 1 if probability > 0.5 else 0
+
+    return default, probability
+
+
 # Endpoint /predict
 @app.post("/predict", response_model=Prediction)
 async def predict(client: Client):
@@ -234,6 +302,26 @@ async def predict(client: Client):
         logger.exception("Ошибка при получении предсказания")
         raise HTTPException(status_code=500, detail=f"Ошибка предсказания: {exc}") from exc
     return Prediction(default=pred, probability=round(prob, 4))
+
+
+# Endpoint /predict-nn (ONNX INT8 модель)
+@app.post("/predict-nn", response_model=Prediction)
+async def predict_nn(client: Client):
+    """Предсказание на основе ONNX-модели (INT8 квантованная нейросеть)."""
+    if onnx_session is None:
+        raise HTTPException(
+            status_code=503,
+            detail="ONNX модель недоступна",
+        )
+
+    try:
+        default, probability = predict_nn_inference(client)
+        logger.info(f"NN prediction: probability={probability:.4f}, default={default}")
+    except Exception as exc:
+        logger.exception("Ошибка при получении ONNX предсказания")
+        raise HTTPException(status_code=500, detail=f"Ошибка ONNX инференса: {exc}") from exc
+
+    return Prediction(default=default, probability=round(probability, 4))
 
 
 # Endpoint /healthcheck

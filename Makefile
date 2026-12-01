@@ -50,6 +50,11 @@ quantize:
 compare-quantization:
 	$(PYTHON_INTERPRETER) src/models/compare_quantization.py
 
+## Бенчмарк latency и throughput для ONNX и INT8
+.PHONY: benchmark
+benchmark:
+	$(PYTHON_INTERPRETER) src/models/benchmark.py
+
 ## Прогоняем весь DVC pipeline
 .PHONY: repro
 repro:
@@ -81,7 +86,17 @@ format:
 ## Локальный запуск FastAPI через uvicorn
 .PHONY: serve
 serve:
-	uvicorn api_model:app --app-dir src/api --host 0.0.0.0 --port 8000
+	$(PYTHON_INTERPRETER) -m uvicorn src.api.api_model:app --host 0.0.0.0 --port 8000
+
+## Нагрузочный тест Locust (требует работающего API на localhost:8000)
+.PHONY: load-test
+load-test:
+	locust -f src/api/locust_load_test.py --headless -u 100 -r 10 -t 2m --host http://localhost:8000
+
+## Нагрузочный тест API в Docker с лимитами CPU 1/2/4 (Locust)
+.PHONY: bench-cpu
+bench-cpu:
+	bash src/api/run_cpu_benchmark.sh
 
 ## Сборка Docker образа
 .PHONY: docker-build
