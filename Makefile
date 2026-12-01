@@ -28,32 +28,32 @@ train:
 ## Обучение нейросети (PyTorch)
 .PHONY: train-nn
 train-nn:
-	$(PYTHON_INTERPRETER) src/models/nn.py
+	$(PYTHON_INTERPRETER) -m src.models.nn
 
 ## Экспорт нейросети в ONNX
 .PHONY: onnx
 onnx:
-	$(PYTHON_INTERPRETER) src/models/onnx_conversion.py
+	$(PYTHON_INTERPRETER) -m src.models.onnx_conversion
 
 ## Валидация конвертации ONNX (сверка PyTorch vs ONNX)
 .PHONY: validate-onnx
 validate-onnx:
-	$(PYTHON_INTERPRETER) src/models/validate_onnx.py
+	$(PYTHON_INTERPRETER) -m src.models.validate_onnx
 
 ## Квантование ONNX-модели в INT8
 .PHONY: quantize
 quantize:
-	$(PYTHON_INTERPRETER) src/models/quantize_model.py
+	$(PYTHON_INTERPRETER) -m src.models.quantize_model
 
 ## Сравнение оригинальной и квантованной моделей (размер, latency, ROC-AUC)
 .PHONY: compare-quantization
 compare-quantization:
-	$(PYTHON_INTERPRETER) src/models/compare_quantization.py
+	$(PYTHON_INTERPRETER) -m src.models.compare_quantization
 
 ## Бенчмарк latency и throughput для ONNX и INT8
 .PHONY: benchmark
 benchmark:
-	$(PYTHON_INTERPRETER) src/models/benchmark.py
+	$(PYTHON_INTERPRETER) -m src.models.benchmark
 
 ## Прогоняем весь DVC pipeline
 .PHONY: repro

@@ -91,22 +91,22 @@ jobs:
       run: mkdir -p data/raw data/processed data/expectations
 
     - name: Prepare data
-      run: python src/data/make_dataset.py
+      run: python -m src.data.make_dataset
 
     - name: Build features
-      run: python src/features/build_features.py
+      run: python -m src.features.build_features
 
     - name: Train neural network
-      run: python src/models/nn.py
+      run: python -m src.models.nn
 
     - name: Export to ONNX
-      run: python src/models/onnx_conversion.py
+      run: python -m src.models.onnx_conversion
 
     - name: Validate ONNX
-      run: python src/models/validate_onnx.py
+      run: python -m src.models.validate_onnx
 
     - name: Quantize model
-      run: python src/models/quantize_model.py
+      run: python -m src.models.quantize_model
 
     - name: Upload models to cache
       uses: actions/upload-artifact@v4.3.1
@@ -196,13 +196,13 @@ jobs:
     - name: Create data directories
       run: mkdir -p data/raw data/processed data/expectations
 
-    - name: Prepare data (make_dataset)
-      run: python src/data/make_dataset.py
+     - name: Prepare data (make_dataset)
+       run: python -m src.data.make_dataset
 
-    - name: Build features (build_features)
-      run: python src/features/build_features.py
+     - name: Build features (build_features)
+       run: python -m src.features.build_features
 
-    - name: Data validation Great Expectations
-      run: python src/data/validation.py
+     - name: Data validation Great Expectations
+       run: python -m src.data.validation
 
 
