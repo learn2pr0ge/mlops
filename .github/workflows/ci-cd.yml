@@ -55,8 +55,8 @@ jobs:
     - name: Linting (flake8)
       run: flake8 . --count --show-source --statistics
 
-  # Запуск тестов
-  test:
+  # Построение моделей для тестов
+  model-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [code-quality, data-validation]
@@ -80,6 +80,72 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -r requirements.txt
+
+    - name: Download dataset from GitHub Releases
+      run: |
+        mkdir -p data/raw
+        curl -L -o data/raw/UCI_Credit_Card.csv \
+          "${{ env.GITHUB_DATASET_URL }}"
+
+    - name: Create data directories
+      run: mkdir -p data/raw data/processed data/expectations
+
+    - name: Prepare data
+      run: python src/data/make_dataset.py
+
+    - name: Build features
+      run: python src/features/build_features.py
+
+    - name: Train neural network
+      run: python src/models/nn.py
+
+    - name: Export to ONNX
+      run: python src/models/onnx_conversion.py
+
+    - name: Validate ONNX
+      run: python src/models/validate_onnx.py
+
+    - name: Quantize model
+      run: python src/models/quantize_model.py
+
+    - name: Upload models to cache
+      uses: actions/upload-artifact@v4.3.1
+      with:
+        name: models
+        path: models/
+        retention-days: 1
+
+  # Запуск тестов
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [code-quality, data-validation, model-build]
+    steps:
+    - uses: actions/checkout@v4.2.2
+
+    - name: Set up Python
+      uses: actions/setup-python@v5.3.0
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Cache pip dependencies
+      uses: actions/cache@v4.2.0
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Download models from artifact
+      uses: actions/download-artifact@v4.1.7
+      with:
+        name: models
+        path: models/
 
     - name: Create logs directory
       run: mkdir -p logs

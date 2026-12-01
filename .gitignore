@@ -17,6 +17,7 @@ AGENTS.md
 *.swp
 *.swo
 mlruns/*
+mlruns/*
 # Отчёты Locust (bench-cpu)
 reports/
 
