@@ -196,13 +196,13 @@ jobs:
     - name: Create data directories
       run: mkdir -p data/raw data/processed data/expectations
 
-     - name: Prepare data (make_dataset)
-       run: python -m src.data.make_dataset
+    - name: Prepare data (make_dataset)
+      run: python -m src.data.make_dataset
 
-     - name: Build features (build_features)
-       run: python -m src.features.build_features
+    - name: Build features (build_features)
+      run: python -m src.features.build_features
 
-     - name: Data validation Great Expectations
-       run: python -m src.data.validation
+    - name: Data validation Great Expectations
+      run: python -m src.data.validation
 
 
