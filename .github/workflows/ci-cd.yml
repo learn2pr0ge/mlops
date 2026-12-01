@@ -127,6 +127,9 @@ jobs:
         curl -L -o data/raw/UCI_Credit_Card.csv \
           "${{ env.GITHUB_DATASET_URL }}"
 
+    - name: Create data directories
+      run: mkdir -p data/raw data/processed data/expectations
+
     - name: Prepare data (make_dataset)
       run: python src/data/make_dataset.py
 

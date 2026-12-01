@@ -110,6 +110,8 @@ def validation_test(validation_list) -> bool:
 
 def save_df(df: pd.DataFrame) -> pd.DataFrame:
     try:
+        # Создаём директорию, если её ещё нет
+        Path(f"{path}data/processed").mkdir(parents=True, exist_ok=True)
         df.to_csv(f"{path}data/processed/credit-scoring-model-ready_for_model.csv", index=False)
         return 1
     except Exception as e:

@@ -102,6 +102,8 @@ def make_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def save_df(df: pd.DataFrame):
     try:
+        # Создаём директорию, если её ещё нет
+        Path(f"{path}data/expectations").mkdir(parents=True, exist_ok=True)
         df.to_csv(f"{path}data/expectations/credit-scoring-model-featured.csv", index=False)
         return 1
     except Exception as e:
