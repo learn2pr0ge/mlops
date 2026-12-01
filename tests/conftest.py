@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-## Добавляем src в path чтобы импортировать модули
+## Добавляем src и src/models в path чтобы импортировать модули
 path = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(path / "src"))
+sys.path.insert(0, str(path / "src" / "models"))
 
 
 @pytest.fixture

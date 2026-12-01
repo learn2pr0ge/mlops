@@ -1,18 +1,12 @@
 """Экспорт нейросети PyTorch в ONNX (этап 1.2)"""
 
 from pathlib import Path
-import sys
 
 import joblib
+from nn import Net
 import onnx
 import torch
 from torch import nn
-
-# Добавляем src в path, чтобы импортировать архитектуру сети из nn.py
-src_path = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(src_path))
-
-from models.nn import Net
 
 path = Path(__file__).resolve().parent
 path = str(path)

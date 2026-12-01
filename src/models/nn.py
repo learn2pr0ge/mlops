@@ -78,6 +78,11 @@ def prepare_tensors(df: pd.DataFrame, device):
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, stratify=y, random_state=42
     )
+    # Сохраняем сырой test (23 признака + target) для валидации ONNX (этап 1.3)
+    test_df = X_test.copy()
+    test_df["target"] = y_test.values
+    Path(f"{path}data/processed").mkdir(parents=True, exist_ok=True)
+    test_df.to_csv(f"{path}data/processed/test.csv", index=False)
     # Скейлинг признаков, scaler обучаем только на train
     scaler = StandardScaler().fit(X_train)
     X_train = scaler.transform(X_train)

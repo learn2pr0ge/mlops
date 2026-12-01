@@ -35,6 +35,11 @@ train-nn:
 onnx:
 	$(PYTHON_INTERPRETER) src/models/onnx_conversion.py
 
+## Валидация конвертации ONNX (сверка PyTorch vs ONNX)
+.PHONY: validate-onnx
+validate-onnx:
+	$(PYTHON_INTERPRETER) src/models/validate_onnx.py
+
 ## Прогоняем весь DVC pipeline
 .PHONY: repro
 repro:

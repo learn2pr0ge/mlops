@@ -50,15 +50,18 @@ credit-card-clients/
 ├── data/                      # Данные (версионируются DVC, в git не лежат)
 │   ├── raw/                   # Сырые данные + очищенный датасет (23 признака + target)
 │   ├── expectations/          # Датасет с фичами для проверки Great Expectations
-│   └── processed/             # Финальный датасет + X_train.csv/X_test.csv (для дрифта)
+│   └── processed/             # Финальный датасет + X_train/X_test.csv (дрифт) + test.csv (валидация ONNX)
 ├── docs/
 │   ├── WIKI.md                # Полное описание задания и разбор примеров курса
 │   ├── STYLE.md               # Выжимка стиля кода проекта
 │   └── PROGRESS.md            # Чек-лист шагов по этапам
 ├── metrics/
 │   └── metrics.json           # Метрики лучшей модели для DVC
-├── models/
-│   └── model.pkl              # Обученная модель (версионируется DVC)
+├── models/                    # Модели (версионируются DVC, в git только .dvc)
+│   ├── model.pkl              # Лучшая sklearn-модель
+│   ├── model.pt               # Веса нейросети (этап 1.1)
+│   ├── scaler.pkl             # StandardScaler нейросети (этап 1.1)
+│   └── model.onnx             # Нейросеть в ONNX (этап 1.2)
 ├── notebooks/
 │   └── eda.ipynb              # Разведочный анализ данных (EDA)
 ├── src/                       # Весь исходный код
@@ -71,7 +74,9 @@ credit-card-clients/
 │   ├── models/
 │   │   ├── pipeline.py        # Sklearn pipeline (препроцессинг + модель)
 │   │   ├── train.py           # Обучение sklearn-моделей, MLflow, выбор лучшей
-│   │   └── nn.py              # Нейросеть на PyTorch (этап 1.1)
+│   │   ├── nn.py              # Нейросеть на PyTorch (этап 1.1)
+│   │   ├── onnx_conversion.py # Экспорт нейросети в ONNX (этап 1.2)
+│   │   └── validate_onnx.py   # Сверка выходов PyTorch и ONNX (этап 1.3)
 │   └── api/
 │       ├── api_model.py       # FastAPI приложение с endpoint /predict
 │       ├── detect_drift.py    # Детекция дрифта данных (KS-тест, хи-квадрат)
@@ -258,9 +263,45 @@ python src/models/onnx_conversion.py
 `ExportWrapper` (форма выхода, диапазон `[0, 1]`), корректность графа (`onnx.checker`),
 динамический батч и совпадение выходов PyTorch и ONNX.
 
+### 1.3 Валидация конвертации (сделано)
+
+Валидация корректности конвертации в `src/models/validate_onnx.py`: сверяет выходы
+PyTorch и ONNX на одной и той же test-выборке. Чтобы сравнение было честным, `nn.py`
+при обучении сохраняет сырой test (23 признака + target) в `data/processed/test.csv` —
+валидация читает этот же файл.
+
+Запуск:
+
+```bash
+make validate-onnx
+# или напрямую
+python src/models/validate_onnx.py
+```
+
+Что проверяет скрипт (падает при любом расхождении больше допуска):
+
+1. граф ONNX корректен (`onnx.checker.check_model`);
+2. выходы PyTorch и ONNX совпадают (`np.testing.assert_allclose`, `rtol=1e-4, atol=1e-5`);
+3. ROC-AUC до и после конвертации совпадает (разница < 1e-4);
+4. решения по порогу 0.5 совпадают (доля совпадений > 0.999).
+
+Пример вывода:
+
+```
+Максимальное расхождение PyTorch vs ONNX: 1.19e-07
+ROC-AUC PyTorch: 0.7678
+ROC-AUC ONNX:    0.7678
+Разница ROC-AUC: 0.00e+00
+Доля совпадающих решений: 1.0000
+ONNX conversion OK
+```
+
+Расхождение порядка 1e-7 — это обычная погрешность float32, модель не сломалась.
+Тесты в `tests/test_validate_onnx.py` проверяют ту же логику на лету (рандомные веса,
+экспорт в память): форму выхода `predict_torch`, совпадение выходов и решений PyTorch и ONNX.
+
 Остальные подшаги этапа 1:
 
-- **1.3 Валидация конвертации** — сравнение выходов PyTorch и ONNX *(запланировано)*.
 - **1.4 Квантование** — INT8, таблица до/после *(запланировано)*.
 - **1.5 Бенчмарк и нагрузочный тест** — Locust против API с `--cpus 1/2/4`, `docs/BENCHMARK.md` *(запланировано)*.
 
