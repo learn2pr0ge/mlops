@@ -1,13 +1,14 @@
 import io
 
-from nn import Net
 import numpy as np
 import onnx
-from onnx_conversion import ExportWrapper
 import onnxruntime as ort
 import pytest
 from sklearn.preprocessing import StandardScaler
 import torch
+
+from src.models.nn import Net
+from src.models.onnx_conversion import ExportWrapper
 
 
 ## Собираем модель для экспорта на лету: рандомные веса сети + scaler на случайных данных

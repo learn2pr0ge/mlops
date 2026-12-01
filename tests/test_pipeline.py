@@ -1,7 +1,7 @@
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 
-from models.pipeline import create_pipeline
+from src.models.pipeline import create_pipeline
 
 
 class TestPipeline:

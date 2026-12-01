@@ -4,7 +4,7 @@ import pandas as pd
 from pydantic import ValidationError
 import pytest
 
-from api.api_model import Client, Prediction, healthcheck, predict, prepare_features
+from src.api.api_model import Client, Prediction, healthcheck, predict, prepare_features
 
 
 class TestApi:

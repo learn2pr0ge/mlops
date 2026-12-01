@@ -3,10 +3,11 @@
 from pathlib import Path
 
 import joblib
-from nn import Net
 import onnx
 import torch
 from torch import nn
+
+from src.models.nn import Net
 
 path = Path(__file__).resolve().parent
 path = str(path)

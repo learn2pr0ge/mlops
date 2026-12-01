@@ -1,6 +1,6 @@
 import pandas as pd
 
-from features.build_features import make_features
+from src.features.build_features import make_features
 
 
 class TestFeatures:

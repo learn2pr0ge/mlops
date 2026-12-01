@@ -5,11 +5,12 @@ import sys
 
 import numpy as np
 import onnx
-from onnx_conversion import build_model
 import onnxruntime as ort
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 import torch
+
+from src.models.onnx_conversion import build_model
 
 path = Path(__file__).resolve().parent
 path = str(path)

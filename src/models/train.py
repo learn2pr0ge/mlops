@@ -8,7 +8,6 @@ import matplotlib.pyplot as plt
 import mlflow
 import mlflow.sklearn
 import pandas as pd
-from pipeline import create_pipeline
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -18,6 +17,8 @@ from sklearn.metrics import (
     roc_curve,
 )
 from sklearn.model_selection import GridSearchCV, train_test_split
+
+from src.models.pipeline import create_pipeline
 
 os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
 
