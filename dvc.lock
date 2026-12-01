@@ -56,3 +56,86 @@ stages:
       hash: md5
       md5: 7a0d542f918a86e1b23f3c113a1995f1
       size: 152079
+  train_nn:
+    cmd: python src/models/nn.py
+    deps:
+    - path: data/raw/credit-scoring-model-cleaned.csv
+      hash: md5
+      md5: 2f50a603905a9653e5d272bd8067fac1
+      size: 3419236
+    - path: src/models/nn.py
+      hash: md5
+      md5: fc091997cb173af311f0c541764a44d6
+      size: 6167
+    outs:
+    - path: models/model.pt
+      hash: md5
+      md5: 3e2ff9928850cec2f052b140681a3f5f
+      size: 24804
+    - path: models/scaler.pkl
+      hash: md5
+      md5: ecb570eb4ad61dc4de9400ba879c5a51
+      size: 1599
+  export_onnx:
+    cmd: python src/models/onnx_conversion.py
+    deps:
+    - path: models/model.pt
+      hash: md5
+      md5: 3e2ff9928850cec2f052b140681a3f5f
+      size: 24804
+    - path: models/scaler.pkl
+      hash: md5
+      md5: ecb570eb4ad61dc4de9400ba879c5a51
+      size: 1599
+    - path: src/models/nn.py
+      hash: md5
+      md5: fc091997cb173af311f0c541764a44d6
+      size: 6167
+    - path: src/models/onnx_conversion.py
+      hash: md5
+      md5: cde09f7ef7de74b37cae5d75a9cfc118
+      size: 2055
+    outs:
+    - path: models/model.onnx
+      hash: md5
+      md5: ae53916b32952c48d627f63ab9437e0f
+      size: 21107
+  validate_onnx:
+    cmd: python src/models/validate_onnx.py
+    deps:
+    - path: data/raw/credit-scoring-model-cleaned.csv
+      hash: md5
+      md5: 2f50a603905a9653e5d272bd8067fac1
+      size: 3419236
+    - path: models/model.onnx
+      hash: md5
+      md5: ae53916b32952c48d627f63ab9437e0f
+      size: 21107
+    - path: models/model.pt
+      hash: md5
+      md5: 3e2ff9928850cec2f052b140681a3f5f
+      size: 24804
+    - path: src/models/onnx_conversion.py
+      hash: md5
+      md5: cde09f7ef7de74b37cae5d75a9cfc118
+      size: 2055
+    - path: src/models/validate_onnx.py
+      hash: md5
+      md5: 042c8d7e413e7a8b59902e0c2def0b43
+      size: 2750
+  quantize:
+    cmd: python src/models/quantize_model.py
+    deps:
+    - path: models/model.onnx
+      hash: md5
+      md5: ae53916b32952c48d627f63ab9437e0f
+      size: 21107
+    - path: src/models/quantize_model.py
+      hash: md5
+      md5: 8e71e765d739a9fcf545ddf241db9075
+      size: 1029
+    outs:
+    - path: models/model_quantized.onnx
+      hash: md5
+      md5: 2f6e89600f87a7e758d33c408af8a69b
+      size: 13759

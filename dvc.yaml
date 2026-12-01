@@ -26,3 +26,43 @@ stages:
       - metrics/metrics.json:
           cache: false
 
+  train_nn:
+    cmd: python src/models/nn.py
+    deps:
+      - src/models/nn.py
+      - data/raw/credit-scoring-model-cleaned.csv
+    outs:
+      - models/model.pt:
+          cache: true
+      - models/scaler.pkl:
+          cache: true
+
+  export_onnx:
+    cmd: python src/models/onnx_conversion.py
+    deps:
+      - src/models/onnx_conversion.py
+      - src/models/nn.py
+      - models/model.pt
+      - models/scaler.pkl
+    outs:
+      - models/model.onnx:
+          cache: true
+
+  validate_onnx:
+    cmd: python src/models/validate_onnx.py
+    deps:
+      - src/models/validate_onnx.py
+      - src/models/onnx_conversion.py
+      - models/model.pt
+      - models/model.onnx
+      - data/raw/credit-scoring-model-cleaned.csv
+
+  quantize:
+    cmd: python src/models/quantize_model.py
+    deps:
+      - src/models/quantize_model.py
+      - models/model.onnx
+    outs:
+      - models/model_quantized.onnx:
+          cache: true
+

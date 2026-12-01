@@ -1,5 +1,0 @@
-outs:
-- md5: f2fee6062763244a0b5af5be508bea27
-  size: 24804
-  hash: md5
-  path: model.pt
