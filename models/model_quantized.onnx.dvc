@@ -1,0 +1,5 @@
+outs:
+- md5: 34f9b60847cdaac1d398c44d6e0588ea
+  size: 13759
+  hash: md5
+  path: model_quantized.onnx

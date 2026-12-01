@@ -40,6 +40,16 @@ onnx:
 validate-onnx:
 	$(PYTHON_INTERPRETER) src/models/validate_onnx.py
 
+## Квантование ONNX-модели в INT8
+.PHONY: quantize
+quantize:
+	$(PYTHON_INTERPRETER) src/models/quantize_model.py
+
+## Сравнение оригинальной и квантованной моделей (размер, latency, ROC-AUC)
+.PHONY: compare-quantization
+compare-quantization:
+	$(PYTHON_INTERPRETER) src/models/compare_quantization.py
+
 ## Прогоняем весь DVC pipeline
 .PHONY: repro
 repro:
