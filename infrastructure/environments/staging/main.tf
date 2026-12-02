@@ -37,6 +37,5 @@ module "monitoring" {
 
   grafana_admin_password = var.grafana_admin_password
 
-
   depends_on = [module.kubernetes]
 }

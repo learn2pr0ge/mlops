@@ -98,6 +98,11 @@ load-test:
 bench-cpu:
 	bash src/api/run_cpu_benchmark.sh
 
+## Проверка Terraform без облака: fmt + validate во всех папках
+.PHONY: tf-check
+tf-check:
+	bash infrastructure/scripts/check.sh
+
 ## Сборка Docker образа
 .PHONY: docker-build
 docker-build:

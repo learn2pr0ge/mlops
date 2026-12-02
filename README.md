@@ -13,7 +13,7 @@
 | Этап | Что | Баллы | Статус |
 |------|-----|-------|--------|
 | 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | ✅ сдано |
-| 2 | Terraform на бумаге (Yandex Cloud) | 7 | запланировано |
+| 2 | Terraform на бумаге (Yandex Cloud) | 7 | ✅ сдано |
 | 3 | Контейнеризация и Kubernetes | 8 | запланировано |
 | 4 | CI/CD | 5 | частично (есть базовый CI) |
 | 5 | Мониторинг | 8 | запланировано |
@@ -380,6 +380,46 @@ RPS не растёт с числом CPU: uvicorn работает с одни�
 - **Рекомендация продакшена:** использовать INT8 модель для экономии памяти и места в контейнере
 
 Полный анализ в `BENCHMARK.md`.
+
+## Этап 2. Terraform (Yandex Cloud, на бумаге)
+
+Инфраструктура описана кодом в `infrastructure/`, но **`terraform apply` не выполнялся** —
+проект разворачивается локально в minikube, облако не поднимаем. Код проверен без облака:
+`terraform fmt -check` и `terraform validate` во всех модулях и окружениях.
+
+Структура: 4 модуля и 2 окружения.
+
+```text
+infrastructure/
+├── modules/
+│   ├── network/      # VPC, подсети по зонам, security groups
+│   ├── kubernetes/   # Managed k8s, CPU и GPU node groups, SA, KMS
+│   ├── storage/      # бакеты dvc/mlflow, Container Registry
+│   └── monitoring/   # kube-prometheus-stack через helm
+├── environments/
+│   ├── staging/      # 1 зона, зональный мастер, прерываемые ноды
+│   └── production/   # 3 зоны, региональный мастер
+└── scripts/          # bootstrap (бакет для state) + check (fmt + validate)
+```
+
+Что сделано по заданию:
+
+- Модульная структура network / kubernetes / storage / monitoring.
+- Managed Kubernetes 1.34, канал REGULAR, `network_policy_provider = CALICO`.
+- Региональный мастер для production (3 зоны) через `dynamic master_location`.
+- Node groups CPU и GPU (T4) одним ресурсом с параметрами из `var.node_groups`.
+- Security groups: доступ к API мастера только с `white_ips_for_master`, NodePort, SSH.
+- KMS-шифрование секретов k8s, отдельные сервисные аккаунты с узкими ролями.
+- Remote state в Object Storage (backend `s3`), ключ разный для staging/production.
+
+Проверка без облака:
+
+```bash
+make tf-check          # terraform fmt -check + validate во всех папках
+```
+
+Почему `apply` не выполнялся и как его выполнить в облаке (bootstrap, ключи,
+`terraform init/plan/apply`) — подробно в `infrastructure/README.md`.
 
 ## API (FastAPI)
 
