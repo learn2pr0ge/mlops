@@ -1,0 +1,9 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+modules/**/.terraform.lock.hcl
+
+key.json
+storage.key
+
