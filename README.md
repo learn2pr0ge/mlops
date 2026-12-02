@@ -98,7 +98,7 @@ credit-card-clients/
 с GitHub Releases, соберёт и запустит контейнер.
 
 ```bash
-git clone https://github.com/learn2pr0ge/credit-card-clients/
+git clone https://github.com/learn2pr0ge/mlops
 cd credit-card-clients
 chmod +x start.sh
 ./start.sh
@@ -109,7 +109,7 @@ chmod +x start.sh
 ### Вариант B: локальное обучение
 
 ```bash
-git clone https://github.com/learn2pr0ge/credit-card-clients/
+git clone https://github.com/learn2pr0ge/mlops
 cd credit-card-clients
 python -m venv csm_venv
 source csm_venv/bin/activate
@@ -436,6 +436,15 @@ curl -X POST http://localhost:8000/predict-nn \
     "PAY_AMT1": 2000.0, "PAY_AMT2": 1500.0, "PAY_AMT3": 1000.0,
     "PAY_AMT4": 800.0, "PAY_AMT5": 600.0, "PAY_AMT6": 500.0
   }'
+```
+
+Пример ответа:
+
+```json
+{
+  "default":0, 
+  "probability":0.3086
+}     
 ```
 
 Оба эндпоинта принимают одинаковые данные и возвращают один и тот же формат ответа. 

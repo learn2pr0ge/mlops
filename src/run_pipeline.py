@@ -10,6 +10,7 @@ scripts = [
     "features/build_features.py",
     "data/validation.py",
     "models/train.py",
+    "models/nn.py"
 ]
 
 

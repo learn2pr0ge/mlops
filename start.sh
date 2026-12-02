@@ -28,5 +28,10 @@ wget https://github.com/learn2pr0ge/credit-card-clients/releases/download/v-1.0-
 cp model.pkl models/
 rm model.pkl
 
+echo "Идет скачивание файла модели Neural Network"
+wget https://github.com/learn2pr0ge/mlops/releases/download/onnx/model_quantized.onnx
+cp model_quantized.onnx models/
+rm model_quantized.onnx
+
 docker build -t credit-scoring .
 docker run --rm -p 80:8000 credit-scoring
