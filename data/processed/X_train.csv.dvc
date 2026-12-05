@@ -1,0 +1,5 @@
+outs:
+- md5: 0df2ebf8feb533279e3be319c8e454ad
+  size: 4743916
+  hash: md5
+  path: X_train.csv
