@@ -2,26 +2,25 @@ from pathlib import Path
 import subprocess
 import sys
 
-root_path = Path(__file__).resolve().parent
+root_path = Path(__file__).resolve().parent.parent
 
 
+# Модули для запуска через python -m
 scripts = [
-    "data/make_dataset.py",
-    "features/build_features.py",
-    "data/validation.py",
-    "models/train.py",
-    "models/nn.py",
+    "src.data.make_dataset",
+    "src.features.build_features",
+    "src.data.validation",
+    "src.models.train",
+    "src.models.nn",
 ]
 
 
 def run_script(script):
-    path = root_path / script
     try:
-
-        result = subprocess.run([sys.executable, str(path)], cwd=root_path)
+        result = subprocess.run([sys.executable, "-m", script], cwd=root_path)
         return result.returncode
     except FileNotFoundError:
-        print("Файл скрипта не найден")
+        print("Модуль не найден")
         sys.exit(1)
 
 

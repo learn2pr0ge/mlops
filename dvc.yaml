@@ -1,6 +1,6 @@
 stages:
   prepare:
-    cmd: python src/run_pipeline.py
+    cmd: python -m src.run_pipeline
     deps:
       - src/run_pipeline.py
       - src/data/make_dataset.py
@@ -14,7 +14,7 @@ stages:
           cache: true
 
   train:
-    cmd: python src/models/train.py
+    cmd: python -m src.models.train
     deps:
       - src/models/train.py
       - src/models/pipeline.py
@@ -27,7 +27,7 @@ stages:
           cache: false
 
   train_nn:
-    cmd: python src/models/nn.py
+    cmd: python -m src.models.nn
     deps:
       - src/models/nn.py
       - data/raw/credit-scoring-model-cleaned.csv
@@ -38,7 +38,7 @@ stages:
           cache: true
 
   export_onnx:
-    cmd: python src/models/onnx_conversion.py
+    cmd: python -m src.models.onnx_conversion
     deps:
       - src/models/onnx_conversion.py
       - src/models/nn.py
@@ -49,7 +49,7 @@ stages:
           cache: true
 
   validate_onnx:
-    cmd: python src/models/validate_onnx.py
+    cmd: python -m src.models.validate_onnx
     deps:
       - src/models/validate_onnx.py
       - src/models/onnx_conversion.py
@@ -58,7 +58,7 @@ stages:
       - data/raw/credit-scoring-model-cleaned.csv
 
   quantize:
-    cmd: python src/models/quantize_model.py
+    cmd: python -m src.models.quantize_model
     deps:
       - src/models/quantize_model.py
       - models/model.onnx

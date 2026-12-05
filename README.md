@@ -421,6 +421,25 @@ make tf-check          # terraform fmt -check + validate во всех папк�
 Почему `apply` не выполнялся и как его выполнить в облаке (bootstrap, ключи,
 `terraform init/plan/apply`) — подробно в `infrastructure/README.md`.
 
+## Docker-образ API
+
+Dockerfile multi-stage, 3 стадии:
+
+1. `builder` - ставит зависимости API из `requirements-api.txt` в venv `/opt/venv`
+2. `dvc` - достает модели и `X_train.csv` через `dvc pull` (версии из `dvc.lock`)
+3. `runtime` - финальный образ: venv, модели и `src/`, запуск от пользователя `app`
+
+| Образ | Размер |
+|---|---|
+| до (один этап, полный `requirements.txt` с torch) | 8.37 GB |
+| после (multi-stage, `requirements-api.txt`) | 562 MB |
+
+Сборка и запуск:
+
+    docker build -t credit-scoring-api:after .
+    docker run -d --name csm-api -p 8000:8000 credit-scoring-api:after
+    curl http://localhost:8000/healthcheck
+
 ## API (FastAPI)
 
 Приложение в `src/api/api_model.py`. Поднимается через uvicorn (`make serve`) или в Docker.
