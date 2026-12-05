@@ -103,15 +103,67 @@ bench-cpu:
 tf-check:
 	bash infrastructure/scripts/check.sh
 
-## Сборка Docker образа
+## Сборка Docker образа API
 .PHONY: docker-build
 docker-build:
 	docker build -t $(DOCKER_IMAGE) .
 
-## Запуск Docker контейнера
+## Запуск Docker контейнера API (отдельно)
 .PHONY: docker-run
 docker-run:
 	docker run --rm -p 8000:8000 $(DOCKER_IMAGE)
+
+## Сборка Docker образа фронтенда
+.PHONY: docker-build-frontend
+docker-build-frontend:
+	docker build -t credit-scoring-frontend:latest frontend/
+
+## Собрать оба образа (API + Frontend)
+.PHONY: docker-build-all
+docker-build-all: docker-build docker-build-frontend
+	@echo "✓ Оба образа собраны: credit-scoring API и credit-scoring-frontend"
+
+## Docker Compose: запустить полный стек (API + Frontend)
+.PHONY: docker-compose-up
+docker-compose-up:
+	docker-compose up -d
+	@echo "✓ Стек поднялся:"
+	@echo "  API на http://localhost:8000"
+	@echo "  Frontend на http://localhost:8080"
+	@echo ""
+	@echo "Остановить: make docker-compose-down"
+
+## Docker Compose: остановить стек
+.PHONY: docker-compose-down
+docker-compose-down:
+	docker-compose down
+	@echo "✓ Стек остановлен"
+
+## Docker Compose: логи API
+.PHONY: docker-compose-logs-api
+docker-compose-logs-api:
+	docker-compose logs -f api
+
+## Docker Compose: логи Frontend
+.PHONY: docker-compose-logs-frontend
+docker-compose-logs-frontend:
+	docker-compose logs -f frontend
+
+## Docker Compose: логи обоих сервисов
+.PHONY: docker-compose-logs
+docker-compose-logs:
+	docker-compose logs -f
+
+## Запуск API и Frontend раздельно на одной сети (без compose)
+.PHONY: docker-local
+docker-local: docker-build docker-build-frontend
+	docker network create csm-net 2>/dev/null || true
+	docker run -d --name credit-scoring-api --network csm-net $(DOCKER_IMAGE) || true
+	docker run -d --name csm-frontend --network csm-net -p 8080:80 credit-scoring-frontend:latest || true
+	@echo "✓ API запущен на http://localhost:8000 (внутренняя сеть)"
+	@echo "✓ Frontend на http://localhost:8080"
+	@echo ""
+	@echo "Остановить: docker stop credit-scoring-api csm-frontend && docker network rm csm-net"
 
 ## Чистим скомпилированные файлы и артефакты тестов
 .PHONY: clean
@@ -119,5 +171,13 @@ clean:
 	find . -type f -name "*.py[co]" -delete
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	rm -rf .pytest_cache htmlcov .coverage coverage.xml
+
+## Docker: очистить образы и контейнеры
+.PHONY: docker-clean
+docker-clean:
+	docker-compose down
+	docker rmi $(DOCKER_IMAGE) credit-scoring-frontend:latest 2>/dev/null || true
+	docker network rm csm-net 2>/dev/null || true
+	@echo "✓ Docker очищен"
 
 

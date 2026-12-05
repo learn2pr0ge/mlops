@@ -14,7 +14,7 @@
 |------|-----|-------|--------|
 | 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | ✅ сдано |
 | 2 | Terraform на бумаге (Yandex Cloud) | 7 | ✅ сдано |
-| 3 | Контейнеризация и Kubernetes | 8 | запланировано |
+| 3 | Контейнеризация и Kubernetes | 8 | 🟡 в работе (3.1-3.2 готово, 3.3-3.4 ТБД) |
 | 4 | CI/CD | 5 | частично (есть базовый CI) |
 | 5 | Мониторинг | 8 | запланировано |
 | 6 | Дрифт и версии моделей | 7 | запланировано |
@@ -421,36 +421,125 @@ make tf-check          # terraform fmt -check + validate во всех папк�
 Почему `apply` не выполнялся и как его выполнить в облаке (bootstrap, ключи,
 `terraform init/plan/apply`) — подробно в `infrastructure/README.md`.
 
-## Docker-образ API
+## Этап 3. Контейнеризация и Kubernetes (в работе)
+
+### 3.1 Docker-образ API ✅
 
 Dockerfile multi-stage, 3 стадии:
 
-1. `builder` - ставит зависимости API из `requirements-api.txt` в venv `/opt/venv`
-2. `dvc` - достает модели и `X_train.csv` через `dvc pull` (версии из `dvc.lock`)
-3. `runtime` - финальный образ: venv, модели и `src/`, запуск от пользователя `app`
+1. `builder` — устанавливает зависимости API из `requirements-api.txt` в venv `/opt/venv`
+2. `dvc` — загружает модели и `X_train.csv` через `dvc pull` (версии из `dvc.lock`)
+3. `runtime` — финальный образ: venv, модели и `src/`, запуск от пользователя `app` (non-root)
 
-| Образ | Размер |
-|---|---|
-| до (один этап, полный `requirements.txt` с torch) | 8.37 GB |
-| после (multi-stage, `requirements-api.txt`) | 562 MB |
+| Метрика | Значение |
+|---------|----------|
+| Размер до оптимизации (полный `requirements.txt` с torch) | 8.37 GB |
+| Размер после оптимизации (multi-stage, только API-зависимости) | 562 MB |
+| **Сжатие** | **93% уменьшение** |
 
-Сборка и запуск:
+Сборка и запуск через Makefile:
 
-    docker build -t credit-scoring-api:after .
-    docker run -d --name csm-api -p 8000:8000 credit-scoring-api:after
-    curl http://localhost:8000/healthcheck
+```bash
+# Собрать образ API
+make docker-build
 
-# Frontend
+# Запустить API отдельно
+make docker-run
 
-Папка `frontend/`: `index.html` (форма на 23 признака, запрос через `fetch`) и nginx.
-nginx отдает страницу и проксирует `/api/...` в API по имени `credit-scoring-api`.
+# Проверить здоровье
+curl http://localhost:8000/healthcheck
+```
 
-    docker network create csm-net
-    docker run -d --name credit-scoring-api --network csm-net credit-scoring-api:after
-    docker build -t credit-scoring-frontend:latest frontend/
-    docker run -d --name csm-frontend --network csm-net -p 8080:80 credit-scoring-frontend:latest
+### 3.2 Frontend ✅
 
-Форма: http://localhost:8080
+Папка `frontend/`: HTML-форма на 23 признака с поддержкой обоих эндпоинтов (`/predict` и `/predict-nn`), работает через `fetch`.
+
+**Архитектура:**
+- `frontend/index.html` — интерактивная форма с валидацией, красивый UI
+- `frontend/nginx.conf` — конфиг nginx с проксированием `/api/` к API
+- `frontend/Dockerfile` — nginx:1.27-alpine, минималистичный образ
+
+Сборка и запуск через Makefile:
+
+```bash
+# Собрать образ фронтенда
+make docker-build-frontend
+
+# Запустить полный стек (API + Frontend) через docker-compose
+make docker-compose-up
+
+# Результат:
+# - API на http://localhost:8000/docs (Swagger UI)
+# - Frontend на http://localhost:8080
+```
+
+Альтернативный запуск (раздельно на одной сети):
+
+```bash
+make docker-local
+```
+
+**Остановка:**
+
+```bash
+make docker-compose-down
+# или для раздельного запуска:
+# docker stop credit-scoring-api csm-frontend && docker network rm csm-net
+```
+
+### 3.3 Манифесты Kubernetes 🔄 TODO
+
+**Статус:** В планах. Нужны:
+- Deployment для API (replicas: 2, RollingUpdate)
+- Deployment для Frontend
+- Service для обоих (ClusterIP)
+- Ingress для маршрутизации
+- ConfigMap для переменных окружения
+- Secret для конфиденциальных данных (`.env`)
+
+Файлы будут в `deployment/kubernetes/`.
+
+### 3.4 Масштабирование (HPA) 🔄 TODO
+
+**Статус:** В планах. Нужны:
+- HPA манифест (minReplicas: 1, maxReplicas: 5, targetCPUUtilizationPercentage: 70)
+- Инструкция по включению `metrics-server` в minikube
+- Демонстрация нагрузочного тестирования с Locust → рост реплик
+
+### Docker Compose (полный стек локально)
+
+Файл `docker-compose.yml` описывает оба сервиса (API и Frontend) с сетевым взаимодействием.
+
+**Запуск:**
+
+```bash
+make docker-compose-up
+```
+
+**Логи:**
+
+```bash
+# Логи API
+make docker-compose-logs-api
+
+# Логи Frontend
+make docker-compose-logs-frontend
+
+# Оба сразу
+make docker-compose-logs
+```
+
+**Остановка:**
+
+```bash
+make docker-compose-down
+```
+
+**Очистка Docker-ресурсов:**
+
+```bash
+make docker-clean
+```
 
 
 ## API (FastAPI)
