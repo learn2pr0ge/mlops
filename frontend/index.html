@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Кредитный скоринг</title>
+<style>
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: #f1f4f9;
+        color: #1f2937;
+    }
+    header {
+        background: #1e3a8a;
+        color: white;
+        padding: 20px 32px;
+    }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 4px 0 0; opacity: 0.8; font-size: 14px; }
+    main {
+        max-width: 1000px;
+        margin: 24px auto;
+        padding: 0 16px;
+    }
+    .card {
+        background: white;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 16px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    .card h2 { margin: 0 0 14px; font-size: 16px; color: #1e3a8a; }
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 12px;
+    }
+    label { display: block; font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+    input, select {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        font-size: 14px;
+        background: white;
+    }
+    input:focus, select:focus { outline: none; border-color: #2563eb; }
+    .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button {
+        background: #2563eb;
+        color: white;
+        border: none;
+        padding: 10px 24px;
+        border-radius: 6px;
+        font-size: 15px;
+        cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #9ca3af; cursor: wait; }
+    #result { display: none; }
+    .verdict { font-size: 20px; font-weight: bold; margin-bottom: 10px; }
+    .ok { color: #15803d; }
+    .bad { color: #b91c1c; }
+    .bar { height: 14px; background: #e5e7eb; border-radius: 7px; overflow: hidden; }
+    .bar div { height: 100%; width: 0; transition: width 0.5s; }
+    .error { color: #b91c1c; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>Кредитный скоринг</h1>
+    <p>Оценка вероятности дефолта клиента по кредитной карте</p>
+</header>
+
+<main>
+<form id="form">
+
+    <div class="card">
+        <h2>Клиент</h2>
+        <div class="grid">
+            <div><label>LIMIT_BAL</label><input name="LIMIT_BAL" type="number" value="200000" step="any" required></div>
+            <div><label>SEX</label><input name="SEX" type="number" value="2" step="any" required></div>
+            <div><label>EDUCATION</label><input name="EDUCATION" type="number" value="2" step="any" required></div>
+            <div><label>MARRIAGE</label><input name="MARRIAGE" type="number" value="1" step="any" required></div>
+            <div><label>AGE</label><input name="AGE" type="number" value="35" step="any" required></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>PAY</h2>
+        <div class="grid">
+            <div><label>PAY_0</label><input name="PAY_0" type="number" value="0" step="any" required></div>
+            <div><label>PAY_2</label><input name="PAY_2" type="number" value="0" step="any" required></div>
+            <div><label>PAY_3</label><input name="PAY_3" type="number" value="0" step="any" required></div>
+            <div><label>PAY_4</label><input name="PAY_4" type="number" value="0" step="any" required></div>
+            <div><label>PAY_5</label><input name="PAY_5" type="number" value="0" step="any" required></div>
+            <div><label>PAY_6</label><input name="PAY_6" type="number" value="0" step="any" required></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>BILL_AMT</h2>
+        <div class="grid">
+            <div><label>BILL_AMT1</label><input name="BILL_AMT1" type="number" value="15000" step="any" required></div>
+            <div><label>BILL_AMT2</label><input name="BILL_AMT2" type="number" value="12000" step="any" required></div>
+            <div><label>BILL_AMT3</label><input name="BILL_AMT3" type="number" value="10000" step="any" required></div>
+            <div><label>BILL_AMT4</label><input name="BILL_AMT4" type="number" value="8000" step="any" required></div>
+            <div><label>BILL_AMT5</label><input name="BILL_AMT5" type="number" value="6000" step="any" required></div>
+            <div><label>BILL_AMT6</label><input name="BILL_AMT6" type="number" value="4000" step="any" required></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>PAY_AMT</h2>
+        <div class="grid">
+            <div><label>PAY_AMT1</label><input name="PAY_AMT1" type="number" value="2000" step="any" required></div>
+            <div><label>PAY_AMT2</label><input name="PAY_AMT2" type="number" value="1500" step="any" required></div>
+            <div><label>PAY_AMT3</label><input name="PAY_AMT3" type="number" value="1000" step="any" required></div>
+            <div><label>PAY_AMT4</label><input name="PAY_AMT4" type="number" value="800" step="any" required></div>
+            <div><label>PAY_AMT5</label><input name="PAY_AMT5" type="number" value="600" step="any" required></div>
+            <div><label>PAY_AMT6</label><input name="PAY_AMT6" type="number" value="500" step="any" required></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="actions">
+            <label style="margin:0">Модель:</label>
+            <select id="model" style="width:auto">
+                <option value="predict">/predict</option>
+                <option value="predict-nn">/predict-nn</option>
+            </select>
+            <button type="submit" id="btn">Рассчитать</button>
+        </div>
+    </div>
+</form>
+
+<div class="card" id="result">
+    <div class="verdict" id="verdict"></div>
+    <p>probability: <b id="prob"></b></p>
+    <div class="bar"><div id="bar"></div></div>
+</div>
+</main>
+
+<script>
+    const form = document.getElementById("form");
+    const btn = document.getElementById("btn");
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        // собираем все поля формы в объект {имя: число}
+        const data = {};
+        for (const [key, value] of new FormData(form)) {
+            data[key] = Number(value);
+        }
+
+        const model = document.getElementById("model").value;
+        btn.disabled = true;
+        btn.textContent = "Считаем...";
+
+        try {
+            // запрос идет на /api/..., nginx перенаправит его на контейнер с API
+            const response = await fetch("/api/" + model, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(data)
+            });
+            if (!response.ok) {
+                throw new Error("API вернул " + response.status);
+            }
+            const result = await response.json();
+            showResult(result);
+        } catch (err) {
+            showError(err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Рассчитать";
+        }
+    });
+
+    function showResult(result) {
+        const percent = (result.probability * 100).toFixed(1);
+        const verdict = document.getElementById("verdict");
+        const bar = document.getElementById("bar");
+
+        if (result.default === 1) {
+            verdict.textContent = "default: 1";
+            verdict.className = "verdict bad";
+            bar.style.background = "#dc2626";
+        } else {
+            verdict.textContent = "default: 0";
+            verdict.className = "verdict ok";
+            bar.style.background = "#16a34a";
+        }
+        document.getElementById("prob").textContent = result.probability;
+        bar.style.width = percent + "%";
+        document.getElementById("result").style.display = "block";
+    }
+
+    function showError(message) {
+        const verdict = document.getElementById("verdict");
+        verdict.textContent = "Ошибка: " + message;
+        verdict.className = "verdict error";
+        document.getElementById("prob").textContent = "-";
+        document.getElementById("bar").style.width = "0";
+        document.getElementById("result").style.display = "block";
+    }
+</script>
+</body>
+</html>

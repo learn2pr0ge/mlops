@@ -440,6 +440,19 @@ Dockerfile multi-stage, 3 стадии:
     docker run -d --name csm-api -p 8000:8000 credit-scoring-api:after
     curl http://localhost:8000/healthcheck
 
+# Frontend
+
+Папка `frontend/`: `index.html` (форма на 23 признака, запрос через `fetch`) и nginx.
+nginx отдает страницу и проксирует `/api/...` в API по имени `credit-scoring-api`.
+
+    docker network create csm-net
+    docker run -d --name credit-scoring-api --network csm-net credit-scoring-api:after
+    docker build -t credit-scoring-frontend:latest frontend/
+    docker run -d --name csm-frontend --network csm-net -p 8080:80 credit-scoring-frontend:latest
+
+Форма: http://localhost:8080
+
+
 ## API (FastAPI)
 
 Приложение в `src/api/api_model.py`. Поднимается через uvicorn (`make serve`) или в Docker.
