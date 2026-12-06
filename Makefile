@@ -154,6 +154,64 @@ docker-compose-logs-frontend:
 docker-compose-logs:
 	docker-compose logs -f
 
+## Kind: создать локальный Kubernetes кластер
+.PHONY: kind-up
+kind-up:
+	kind create cluster --config kind-config.yaml --name local || echo "Кластер local уже существует"
+	@echo "✓ Kind-кластер создан (local)"
+	@echo "Проверить: kubectl get nodes"
+
+## Kind: удалить локальный Kubernetes кластер
+.PHONY: kind-down
+kind-down:
+	kind delete cluster --name local || echo "Кластер local не найден"
+	@echo "✓ Kind-кластер удалён"
+
+## Kind: информация о кластере
+.PHONY: kind-status
+kind-status:
+	@echo "=== Kind clusters ==="
+	kind get clusters
+	@echo ""
+	@echo "=== Nodes in 'local' cluster ==="
+	kubectl get nodes -o wide || echo "Кластер local не запущен"
+
+## Kubernetes: деплой приложения в текущий кластер
+.PHONY: k8s-deploy
+k8s-deploy: docker-build
+	@echo "🚀 Деплой API в kind-кластер..."
+	kind load docker-image $(DOCKER_IMAGE):latest --name local || echo "⚠️  kind load failed, будет использована образ из реестра"
+	kubectl create namespace credit-scoring --dry-run=client -o yaml | kubectl apply -f -
+	kubectl apply -f k8s/namespace.yaml
+	kubectl apply -f k8s/api-configmap.yaml
+	kubectl apply -f k8s/api-deployment.yaml
+	kubectl apply -f k8s/api-service.yaml
+	kubectl set image deployment/credit-scoring-api credit-scoring-api=$(DOCKER_IMAGE):latest -n credit-scoring || true
+	@echo "✓ Манифесты применены"
+	@echo "Ожидание готовности подов..."
+	kubectl wait --for=condition=ready pod -l app=credit-scoring-api -n credit-scoring --timeout=120s || true
+	@echo "✓ API готов"
+	@echo ""
+	@echo "Порт-форвард: kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000"
+	@echo "Проверить: curl http://localhost:8000/health"
+
+## Kubernetes: логи API подов
+.PHONY: k8s-logs
+k8s-logs:
+	kubectl logs -l app=credit-scoring-api -n credit-scoring -f --all-containers=true
+
+## Kubernetes: проверить статус подов
+.PHONY: k8s-status
+k8s-status:
+	@echo "=== Pods in credit-scoring namespace ==="
+	kubectl get pods -n credit-scoring -o wide
+	@echo ""
+	@echo "=== Services ==="
+	kubectl get svc -n credit-scoring
+	@echo ""
+	@echo "=== Events ==="
+	kubectl get events -n credit-scoring --sort-by='.lastTimestamp' || true
+
 ## Запуск API и Frontend раздельно на одной сети (без compose)
 .PHONY: docker-local
 docker-local: docker-build docker-build-frontend

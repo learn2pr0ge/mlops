@@ -303,4 +303,155 @@ jobs:
         sarif_file: 'trivy-results.sarif'
         category: 'trivy-image-scan'
 
+  # Интеграционный тест: деплой в kind-кластер и smoke-тест
+  deploy-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: build-docker
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.8.0
+        with:
+          cluster_name: integration
+          config: kind-config.yaml
+          wait: 300s
+
+      - name: Verify cluster is ready
+        run: |
+          kubectl cluster-info
+          kubectl get nodes -o wide
+          sleep 10
+
+      - name: Log in to GitHub Container Registry
+        run: |
+          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Get latest image tag
+        id: image
+        run: |
+          IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.sha }}"
+          echo "tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "Using image: ${IMAGE_TAG}"
+
+      - name: Pull Docker image
+        run: docker pull ${{ steps.image.outputs.tag }} || echo "Image not in registry yet"
+        continue-on-error: true
+
+      - name: Load image into kind cluster
+        run: |
+          kind load docker-image ${{ steps.image.outputs.tag }} --name integration || \
+          echo "Using registry image (image load failed, will pull from GHCR)"
+        continue-on-error: true
+
+      - name: Create credit-scoring namespace
+        run: kubectl create namespace credit-scoring --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create Docker registry secret
+        run: |
+          kubectl create secret docker-registry ghcr-secret \
+            --docker-server=ghcr.io \
+            --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }} \
+            --docker-email=${{ github.actor }}@example.com \
+            -n credit-scoring \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create .env secret
+        run: |
+          kubectl create secret generic api-env \
+            --from-literal=LOG_LEVEL=INFO \
+            -n credit-scoring \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Apply Kubernetes manifests
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/api-configmap.yaml
+          kubectl apply -f k8s/api-deployment.yaml
+          kubectl apply -f k8s/api-service.yaml
+
+      - name: Patch deployment image
+        run: |
+          kubectl set image deployment/credit-scoring-api \
+            credit-scoring-api=${{ steps.image.outputs.tag }} \
+            -n credit-scoring \
+            --record
+
+      - name: Wait for deployment rollout
+        run: |
+          kubectl rollout status deployment/credit-scoring-api \
+            -n credit-scoring \
+            --timeout=300s || (
+              echo "❌ Rollout failed, checking pod status..."
+              kubectl describe pods -n credit-scoring
+              kubectl logs -l app=credit-scoring-api -n credit-scoring --tail=50 || true
+              exit 1
+            )
+
+      - name: Wait for pod readiness
+        run: |
+          kubectl wait --for=condition=ready pod \
+            -l app=credit-scoring-api \
+            -n credit-scoring \
+            --timeout=120s || (
+              echo "❌ Pods not ready, checking logs..."
+              kubectl logs -l app=credit-scoring-api -n credit-scoring --tail=50 || true
+              exit 1
+            )
+
+      - name: Get API endpoint (port-forward)
+        id: endpoint
+        run: |
+          # Запускаем port-forward в фоне
+          kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000 &
+          FORWARD_PID=$!
+          echo "PID=$FORWARD_PID"
+          sleep 3
+          echo "url=http://localhost:8000" >> $GITHUB_OUTPUT
+
+      - name: Install test dependencies
+        run: |
+          pip install requests
+
+      - name: Run smoke tests
+        run: |
+          python tests/smoke.py --url http://localhost:8000 --timeout 60
+
+      - name: Check deployment status
+        if: success()
+        run: |
+          echo "✅ Integration test successful!"
+          kubectl get pods,svc,deploy -n credit-scoring
+
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          echo "❌ Integration test failed, collecting diagnostic info..."
+          echo ""
+          echo "=== Pods status ==="
+          kubectl get pods -n credit-scoring -o wide
+          echo ""
+          echo "=== Pod descriptions ==="
+          kubectl describe pods -n credit-scoring
+          echo ""
+          echo "=== API pod logs ==="
+          kubectl logs -l app=credit-scoring-api -n credit-scoring --all-containers=true --tail=100 || true
+          echo ""
+          echo "=== Events in namespace ==="
+          kubectl get events -n credit-scoring || true
+
+
 

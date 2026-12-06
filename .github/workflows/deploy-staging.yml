@@ -1,8 +1,6 @@
-name: Deploy to Staging
+  name: Deploy to Staging (Manual)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 env:
@@ -31,18 +29,8 @@ jobs:
         uses: helm/kind-action@v1.8.0
         with:
           cluster_name: staging
-          config: |
-            kind: Cluster
-            apiVersion: kind.x-k8s.io/v1alpha4
-            nodes:
-            - role: control-plane
-              extraPortMappings:
-              - containerPort: 80
-                hostPort: 80
-                protocol: TCP
-              - containerPort: 8000
-                hostPort: 8000
-                protocol: TCP
+          config: kind-config.yaml
+          wait: 300s
 
       - name: Log in to GitHub Container Registry
         run: |

@@ -713,11 +713,86 @@ kubectl get pods -n credit-scoring --watch
 
 | Файл | Когда запускается | Что делает |
 |------|------------------|-----------|
-| `ci-cd.yml` | На каждый push/PR в main | Проверка кода (flake8, black, isort), валидация данных, build моделей, unit-тесты, security скан, build Docker образа |
-| `deploy-staging.yml` | После merge в main (or workflow_dispatch) | Поднять kind кластер, развернуть манифесты K8s, smoke-тест, rollback при провале |
+| `ci-cd.yml` | На каждый push/PR в main | Проверка кода (flake8, black, isort), валидация данных, build моделей, unit-тесты, security скан, build Docker образа, **интеграционный тест в kind-кластере (smoke-тест)** |
+| `deploy-staging.yml` | Ручной запуск (`workflow_dispatch` в GitHub Actions UI) | Поднять kind кластер, развернуть манифесты K8s, smoke-тест, rollback при провале |
 | `canary-release.yml` | По тегам v* или workflow_dispatch | Canary deployment: 10% → 50% → 100% трафика, мониторинг, автоматический rollback |
 
-### 4.2 Security & Code Quality
+### 4.2 Интеграционный тест в kind-кластере
+
+После успешной сборки Docker-образа в pipeline `ci-cd.yml` запускается новый job `deploy-integration`, который:
+
+1. **Создаёт kind-кластер** (конфиг в `kind-config.yaml`)
+   - control-plane + 2 worker-nodes
+   - Пробрасывает порты 80 (Ingress), 443 (HTTPS), 8000 (API)
+
+2. **Загружает образ в кластер** через `kind load docker-image`
+
+3. **Развёртывает манифесты из `k8s/`:**
+   - Namespace `credit-scoring`
+   - Deployment API (2 реплики, RollingUpdate)
+   - Service, ConfigMap, Secret
+
+4. **Запускает smoke-тест** (`tests/smoke.py`):
+   - Проверка `/health` эндпоинта
+   - Проверка `/predict` с тестовыми данными (23 признака)
+   - Валидация структуры ответа
+
+**Результат:** 
+- ✅ Если smoke-тесты пройдены → green build, образ пушен в GHCR
+- ❌ Если ошибка → красный статус, выводятся логи подов для диагностики
+
+**Кон fig-файл `kind-config.yaml`:**
+
+Файл `kind-config.yaml` содержит конфиг для создания kind-кластера в GitHub Actions и локально:
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  ipFamily: ipv4
+  apiServerAddress: "0.0.0.0"
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+      - containerPort: 8000
+        hostPort: 8000
+  - role: worker
+  - role: worker
+```
+
+Локальный запуск интеграционного теста перед push:
+
+```bash
+# Создать kind-кластер
+make kind-up
+
+# Собрать образ и развернуть в кластер
+make k8s-deploy
+
+# Запустить smoke-тест (требует port-forward)
+kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000 &
+make smoke-test
+
+# Удалить кластер когда готово
+make kind-down
+```
+
+Просмотр статуса в кластере:
+
+```bash
+# Проверить статус подов, сервисов, развёртываний
+make k8s-status
+
+# Логи API подов
+make k8s-logs
+
+# Информация о кластере kind
+make kind-status
+```
+
+### 4.3 Security & Code Quality
 
 **Job `security`** в `ci-cd.yml` запускает:
 
@@ -736,7 +811,7 @@ trivy image <image>       # Скан Docker образа на CRITICAL/HIGH уя
 
 Результаты Trivy загружаются в GitHub Security таб (SARIF формат).
 
-### 4.3 Локальная проверка безопасности
+### 4.4 Локальная проверка безопасности
 
 Перед push можно запустить локально:
 
@@ -749,7 +824,7 @@ make docker-build
 make scan-image IMAGE=credit-scoring:latest
 ```
 
-### 4.4 Smoke-тестирование
+### 4.5 Smoke-тестирование
 
 После развёртывания на staging запускается скрипт `tests/smoke.py`:
 
@@ -775,7 +850,7 @@ python tests/smoke.py --url http://localhost:8000 --timeout 60
 ✅ Все smoke-тесты пройдены!
 ```
 
-### 4.5 Canary Deployment
+### 4.6 Canary Deployment
 
 Развёртывание новой версии модели происходит постепенно:
 
@@ -805,7 +880,7 @@ git push origin v1.0.1
 
 Стратегия использует Istio VirtualService и DestinationRule для разделения трафика между версиями `stable` (старая) и `canary` (новая).
 
-### 4.6 Результаты CI/CD пайплайна
+### 4.7 Результаты CI/CD пайплайна
 
 GitHub Actions показывает статус каждого job'а:
 
@@ -813,10 +888,11 @@ GitHub Actions показывает статус каждого job'а:
 - `code-quality`: flake8, black, isort проходят
 - `data-validation`: Great Expectations валидирует данные
 - `security`: bandit, pip-audit, checkov без критических ошибок
-- `model-build`: NNT, ONNX, квантование завершены
+- `model-build`: NN, ONNX, квантование завершены
 - `test`: pytest проходит с coverage
 - `build-docker`: Docker образ собран и пушен в GHCR
-- `deploy-staging`: kind кластер поднялся, smoke-test пройден
+- `deploy-integration`: kind-кластер создан, smoke-тесты в Kubernetes пройдены ✨ (новое в этапе 4.3)
+- `deploy-staging` (ручной): kind кластер для staging, развёртывание и smoke-тест
 - `canary-release` (на релизе): 3 стадии Canary успешны, model в production
 
 ---
