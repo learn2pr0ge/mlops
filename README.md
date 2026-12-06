@@ -12,14 +12,14 @@
 
 | Этап | Что | Баллы | Статус |
 |------|-----|-------|--------|
-| 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | ✅ сдано |
-| 2 | Terraform на бумаге (Yandex Cloud) | 7 | ✅ сдано |
-| 3 | Контейнеризация и Kubernetes | 8 | 🟡 в работе (3.1-3.2 готово, 3.3-3.4 ТБД) |
-| 4 | CI/CD | 5 | частично (есть базовый CI) |
+| 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | готово |
+| 2 | Terraform на бумаге (Yandex Cloud) | 7 | готово |
+| 3 | Контейнеризация и Kubernetes | 8 | готово |
+| 4 | CI/CD | 5 | в работе |
 | 5 | Мониторинг | 8 | запланировано |
 | 6 | Дрифт и версии моделей | 7 | запланировано |
 | 7 | Переобучение (Airflow) | 5 | запланировано |
-| 8 | Документация | 5 | в работе (этот README) |
+| 8 | Документация | 5 | в работе |
 
 Разделы по новым этапам добавляются в README по мере выполнения.
 
@@ -487,24 +487,82 @@ make docker-compose-down
 # docker stop credit-scoring-api csm-frontend && docker network rm csm-net
 ```
 
-### 3.3 Манифесты Kubernetes 🔄 TODO
+### 3.3 Манифесты Kubernetes (готово)
 
-**Статус:** В планах. Нужны:
-- Deployment для API (replicas: 2, RollingUpdate)
-- Deployment для Frontend
-- Service для обоих (ClusterIP)
-- Ingress для маршрутизации
-- ConfigMap для переменных окружения
-- Secret для конфиденциальных данных (`.env`)
+Манифесты хранятся в `k8s/` и содержат полный стек развертывания на minikube:
 
-Файлы будут в `deployment/kubernetes/`.
+| Файл | Что делает |
+|------|-----------|
+| `namespace.yaml` | Создает namespace credit-scoring |
+| `api-deployment.yaml` | Deployment API, 2 реплики, RollingUpdate, readiness/liveness на /healthcheck |
+| `api-service.yaml` | ClusterIP Service для API на порту 8000 |
+| `api-configmap.yaml` | Переменные окружения для uvicorn (UVICORN_LOG_LEVEL, UVICORN_WORKERS) |
+| `frontend.yaml` | Deployment и Service frontend на порту 80 |
+| `ingress.yaml` | Ingress с basic-auth, маршрут на frontend (/), который проксирует /api/ к API через nginx |
+| `api-hpa.yaml` | HorizontalPodAutoscaler для масштабирования API по CPU |
 
-### 3.4 Масштабирование (HPA) 🔄 TODO
+Запуск на minikube:
 
-**Статус:** В планах. Нужны:
-- HPA манифест (minReplicas: 1, maxReplicas: 5, targetCPUUtilizationPercentage: 70)
-- Инструкция по включению `metrics-server` в minikube
-- Демонстрация нагрузочного тестирования с Locust → рост реплик
+```bash
+# 1. Включить addons
+minikube addons enable ingress
+minikube addons enable metrics-server
+
+# 2. Собрать образы
+make docker-build
+make docker-build-frontend
+
+# 3. Загрузить в minikube
+minikube image load credit-scoring-api:latest
+minikube image image load credit-scoring-frontend:latest
+
+# 4. Развернуть все манифесты
+kubectl apply -f k8s/
+
+# 5. Проверить статус
+kubectl get pods,svc,ingress,hpa -n credit-scoring
+
+# 6. Добавить host (Linux/Mac)
+echo "$(minikube ip) credit-scoring.local" | sudo tee -a /etc/hosts
+
+# 7. Включить миникубе туннель (в отдельном терминале)
+minikube tunnel
+
+# 8. Тестировать
+# Frontend (форма)
+curl -u admin:1234 http://credit-scoring.local/
+
+# API (через nginx проксирование в frontend)
+curl -u admin:1234 http://credit-scoring.local/api/predict -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"LIMIT_BAL":50000,"SEX":1,...}'
+```
+
+### 3.4 Масштабирование (HPA) (готово)
+
+HorizontalPodAutoscaler (HPA) автоматически масштабирует API с 2 до 5 реплик при росте нагрузки.
+
+**Параметры:**
+- minReplicas: 2
+- maxReplicas: 5
+- Целевое использование CPU: 70%
+
+Проверка HPA в действии:
+
+```bash
+# Смотреть статус HPA в реальном времени
+kubectl get hpa -n credit-scoring --watch
+
+# Нагрузочное тестирование (добавить нагрузку на API)
+make bench-cpu
+# или локально
+make serve &
+make load-test
+# В отдельном терминале смотреть рост реплик
+kubectl get pods -n credit-scoring --watch
+```
+
+При нагрузке от Locust HPA должна добавить дополнительные поды (от 2 до 5), снизив CPU на каждом ниже 70%.
 
 ### Docker Compose (полный стек локально)
 
@@ -540,46 +598,7 @@ make docker-compose-down
 ```bash
 make docker-clean
 ```
-## Kubernetes (minikube)
 
-Манифесты в `k8s/`:
-
-| Файл | Что делает |
-|---|---|
-| `namespace.yaml` | namespace `credit-scoring` |
-| `api-configmap.yaml` | настройки uvicorn (`UVICORN_LOG_LEVEL`, `UVICORN_WORKERS`) |
-| `api-deployment.yaml` | API, 2 реплики, RollingUpdate, readiness/liveness на `/healthcheck` |
-| `api-service.yaml` | ClusterIP `credit-scoring-api:8000`, на него проксирует nginx |
-| `frontend.yaml` | Deployment и Service фронтенда |
-| `ingress.yaml` | вход снаружи `credit-scoring.local`, basic auth из Secret |
-
-```mermaid
-flowchart LR
-    B[Браузер] --> I[Ingress + basic auth]
-    I --> F[frontend nginx]
-    F -->|/api/| S[Service API]
-    S --> P1[Pod API]
-    S --> P2[Pod API]
-```
-
-Запуск:
-
-    minikube start --driver=docker --cpus=4 --memory=6g
-    minikube addons enable ingress
-    minikube image load credit-scoring-api:after
-    minikube image load credit-scoring-frontend:latest
-
-    kubectl apply -f k8s/namespace.yaml
-
-    # Secret с паролем создается руками и не хранится в git
-    echo "admin:$(openssl passwd -apr1 'пароль')" > auth
-    kubectl create secret generic basic-auth --from-file=auth -n credit-scoring
-    rm auth
-
-    kubectl apply -f k8s/
-    echo "$(minikube ip) credit-scoring.local" | sudo tee -a /etc/hosts
-
-Сайт: http://credit-scoring.local
 
 ## API (FastAPI)
 
