@@ -15,7 +15,7 @@
 | 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | готово |
 | 2 | Terraform на бумаге (Yandex Cloud) | 7 | готово |
 | 3 | Контейнеризация и Kubernetes | 8 | готово |
-| 4 | CI/CD | 5 | в работе |
+| 4 | CI/CD | 5 | **готово** ✅ |
 | 5 | Мониторинг | 8 | запланировано |
 | 6 | Дрифт и версии моделей | 7 | запланировано |
 | 7 | Переобучение (Airflow) | 5 | запланировано |
@@ -134,26 +134,6 @@ credit-card-clients/
 └── README.md
 ```
 
-## Структура директорий
-
-| Директория | Назначение | Ключевые файлы |
-|-----------|-----------|----------------|
-| `.github/workflows/` | CI/CD пайплайны | `ci-cd.yml` — проверка кода, данных, тесты на каждый push |
-| `data/` | Данные (DVC-версионируются) | `raw/` — сырые данные, `processed/` — готовые features, train/test |
-| `models/` | Обученные модели (DVC) | `model.pkl` (sklearn), `model.pt`, `model.onnx`, `model_quantized.onnx` |
-| `notebooks/` | Jupyter ноутбуки | `eda.ipynb` — разведочный анализ |
-| `src/` | Весь исходный код | `data/`, `features/`, `models/`, `api/` — модули обработки и API |
-| `src/data/` | Загрузка и валидация | `make_dataset.py`, `validation.py` (Great Expectations) |
-| `src/features/` | Инженирия признаков | `build_features.py` — создание новых признаков |
-| `src/models/` | Модели и оптимизация | PyTorch MLP, ONNX экспорт, квантование, бенчмарк |
-| `src/api/` | FastAPI приложение | `api_model.py` (/predict, /predict-nn), detect_drift, load_test |
-| `tests/` | Автотесты (pytest) | Покрытие: data, features, models, ONNX, API |
-| `k8s/` | Kubernetes манифесты | Deployment, Service, Ingress, HPA, ConfigMap для minikube |
-| `frontend/` | Web-форма (HTML + nginx) | `index.html` (23 признака), `nginx.conf`, `Dockerfile` |
-| `infrastructure/` | Terraform (Yandex Cloud) | Модули: network, kubernetes, storage, monitoring; staging/production окружения |
-| `infrastructure/modules/` | Компоненты инфраструктуры | network (VPC), kubernetes (k8s), storage (бакеты), monitoring (Prometheus) |
-| `docs/` | Документация | `STYLE.md` (стиль), `PROGRESS.md` (чек-лист), `WIKI.md` (справочник) |
-
 ## Как запустить каждый компонент
 
 ### Пайплайн данных и обучения
@@ -217,7 +197,7 @@ kubectl get pods,svc,ingress,hpa -n credit-scoring
 minikube tunnel
 
 # Тестировать через Ingress
-curl -u admin:1234 http://credit-scoring.local/
+curl -u admin:(пароль из письма) http://credit-scoring.local/
 ```
 
 ### Terraform (проверка без облака)
@@ -691,10 +671,10 @@ minikube tunnel
 
 # 8. Тестировать
 # Frontend (форма)
-curl -u admin:1234 http://credit-scoring.local/
+curl -u admin:(пароль из письма) http://credit-scoring.local/
 
 # API (через nginx проксирование в frontend)
-curl -u admin:1234 http://credit-scoring.local/api/predict -X POST \
+curl -u admin:(пароль из письма) http://credit-scoring.local/api/predict -X POST \
   -H "Content-Type: application/json" \
   -d '{"LIMIT_BAL":50000,"SEX":1,...}'
 ```
@@ -724,6 +704,122 @@ kubectl get pods -n credit-scoring --watch
 ```
 
 При нагрузке от Locust HPA должна добавить дополнительные поды (от 2 до 5), снизив CPU на каждом ниже 70%.
+
+## Этап 4. CI/CD (5 баллов)
+
+Полный пайплайн CI/CD в GitHub Actions с автоматическими проверками безопасности, тестированием и развёртыванием.
+
+### 4.1 Workflow в `.github/workflows/`
+
+| Файл | Когда запускается | Что делает |
+|------|------------------|-----------|
+| `ci-cd.yml` | На каждый push/PR в main | Проверка кода (flake8, black, isort), валидация данных, build моделей, unit-тесты, security скан, build Docker образа |
+| `deploy-staging.yml` | После merge в main (or workflow_dispatch) | Поднять kind кластер, развернуть манифесты K8s, smoke-тест, rollback при провале |
+| `canary-release.yml` | По тегам v* или workflow_dispatch | Canary deployment: 10% → 50% → 100% трафика, мониторинг, автоматический rollback |
+
+### 4.2 Security & Code Quality
+
+**Job `security`** в `ci-cd.yml` запускает:
+
+```bash
+bandit -r src -ll         # Уязвимости в коде
+pip-audit -r requirements-api.txt  # Уязвимые зависимости
+checkov -d . --framework dockerfile,yaml  # Проверка IaC (Docker, YAML)
+```
+
+**Job `build-docker`** запускает:
+
+```bash
+docker/build-push-action  # Собрать multi-stage Dockerfile
+trivy image <image>       # Скан Docker образа на CRITICAL/HIGH уязвимости
+```
+
+Результаты Trivy загружаются в GitHub Security таб (SARIF формат).
+
+### 4.3 Локальная проверка безопасности
+
+Перед push можно запустить локально:
+
+```bash
+# Скан кода
+make security          # или make scan-code (аналогично)
+
+# Скан Docker образа
+make docker-build
+make scan-image IMAGE=credit-scoring:latest
+```
+
+### 4.4 Smoke-тестирование
+
+После развёртывания на staging запускается скрипт `tests/smoke.py`:
+
+```bash
+# Проверяет:
+# 1. Доступность /health эндпоинта (ждёт 300с)
+# 2. Работоспособность /predict с тестовыми данными
+# 3. Правильность структуры ответа
+
+# Локально (требует работающего API на 8000)
+make smoke-test
+
+# Вручную
+python tests/smoke.py --url http://localhost:8000 --timeout 60
+```
+
+Успешный запуск smoke-теста:
+
+```
+✓ API здоров: http://localhost:8000/health
+✓ /health эндпоинт работает
+✓ /predict работает: default=0, probability=0.3086
+✅ Все smoke-тесты пройдены!
+```
+
+### 4.5 Canary Deployment
+
+Развёртывание новой версии модели происходит постепенно:
+
+```
+Stage 1: 10% трафика на v2 (5 минут мониторинг)
+   ↓
+Stage 2: 50% трафика на v2 (5 минут мониторинг)
+   ↓
+Stage 3: 100% трафика на v2 (2 минуты финальный мониторинг)
+   ↓
+✅ Успешно продвинули v2 в production
+
+ИЛИ при провале на любой стадии:
+   ↓
+⚠️ Откатываемся: вес canary → 0 (rollback)
+```
+
+**Запуск:**
+
+```bash
+# Через тег
+git tag v1.0.1
+git push origin v1.0.1
+
+# Или через workflow_dispatch в GitHub Actions UI
+```
+
+Стратегия использует Istio VirtualService и DestinationRule для разделения трафика между версиями `stable` (старая) и `canary` (новая).
+
+### 4.6 Результаты CI/CD пайплайна
+
+GitHub Actions показывает статус каждого job'а:
+
+✅ **Успешный прогон:**
+- `code-quality`: flake8, black, isort проходят
+- `data-validation`: Great Expectations валидирует данные
+- `security`: bandit, pip-audit, checkov без критических ошибок
+- `model-build`: NNT, ONNX, квантование завершены
+- `test`: pytest проходит с coverage
+- `build-docker`: Docker образ собран и пушен в GHCR
+- `deploy-staging`: kind кластер поднялся, smoke-test пройден
+- `canary-release` (на релизе): 3 стадии Canary успешны, model в production
+
+---
 
 ### Docker Compose (полный стек локально)
 

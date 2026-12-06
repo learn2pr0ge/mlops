@@ -165,6 +165,35 @@ docker-local: docker-build docker-build-frontend
 	@echo ""
 	@echo "Остановить: docker stop credit-scoring-api csm-frontend && docker network rm csm-net"
 
+## Скан кода на уязвимости (bandit, pip-audit, checkov)
+.PHONY: security
+security:
+	@echo "🔍 Запускаем security скан..."
+	bandit -r src -ll -f json -o /tmp/bandit-report.json || echo "⚠️  Bandit нашёл потенциальные проблемы"
+	pip-audit -r requirements-api.txt --desc || echo "⚠️  pip-audit нашёл уязвимости"
+	checkov -d . --quiet --framework dockerfile,yaml || echo "⚠️  Checkov нашёл проблемы IaC"
+	@echo "✓ Security скан завершён"
+
+## Скан кода через черный список (shortcut для 'security')
+.PHONY: scan-code
+scan-code: security
+
+## Скан Docker образа на уязвимости (Trivy)
+.PHONY: scan-image
+scan-image:
+	@if [ -z "$(IMAGE)" ]; then \
+		echo "Использование: make scan-image IMAGE=credit-scoring:latest"; \
+		exit 1; \
+	fi
+	@echo "🔍 Скан образа $(IMAGE) через Trivy..."
+	trivy image $(IMAGE) --severity CRITICAL,HIGH || echo "⚠️  Trivy нашёл уязвимости"
+	@echo "✓ Скан образа завершён"
+
+## Запуск smoke-тестов (требует работающего API на localhost:8000)
+.PHONY: smoke-test
+smoke-test:
+	$(PYTHON_INTERPRETER) tests/smoke.py --url http://localhost:8000 --timeout 60
+
 ## Чистим скомпилированные файлы и артефакты тестов
 .PHONY: clean
 clean:

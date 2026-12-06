@@ -1,0 +1,154 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.8.0
+        with:
+          cluster_name: staging
+          config: |
+            kind: Cluster
+            apiVersion: kind.x-k8s.io/v1alpha4
+            nodes:
+            - role: control-plane
+              extraPortMappings:
+              - containerPort: 80
+                hostPort: 80
+                protocol: TCP
+              - containerPort: 8000
+                hostPort: 8000
+                protocol: TCP
+
+      - name: Log in to GitHub Container Registry
+        run: |
+          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Get latest image tag
+        id: image
+        run: |
+          # Если образ пушился на main, берём последний
+          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.sha }}"
+          else
+            IMAGE_TAG="ghcr.io/${{ github.repository }}:main-${{ github.sha }}"
+          fi
+          echo "tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "Using image: ${IMAGE_TAG}"
+
+      - name: Pull Docker image
+        run: docker pull ${{ steps.image.outputs.tag }} || echo "Image not in registry yet, will use local build"
+
+      - name: Load image into kind cluster
+        run: |
+          kind load docker-image ${{ steps.image.outputs.tag }} --name staging 2>/dev/null || echo "Using registry image"
+        continue-on-error: true
+
+      - name: Create credit-scoring namespace
+        run: kubectl create namespace credit-scoring --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create Docker registry secret for GHCR
+        run: |
+          kubectl create secret docker-registry ghcr-secret \
+            --docker-server=ghcr.io \
+            --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }} \
+            --docker-email=${{ github.actor }}@example.com \
+            -n credit-scoring \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create .env secret
+        run: |
+          kubectl create secret generic api-env \
+            --from-literal=LOG_LEVEL=INFO \
+            -n credit-scoring \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Apply Kubernetes manifests
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/api-configmap.yaml
+          kubectl apply -f k8s/api-deployment.yaml
+          kubectl apply -f k8s/api-service.yaml
+          kubectl apply -f k8s/frontend.yaml
+          kubectl apply -f k8s/ingress.yaml
+          kubectl apply -f k8s/api-hpa.yaml
+
+      - name: Patch deployment image
+        run: |
+          kubectl set image deployment/credit-scoring-api \
+            credit-scoring-api=${{ steps.image.outputs.tag }} \
+            -n credit-scoring \
+            --record
+
+      - name: Wait for deployment rollout
+        run: |
+          kubectl rollout status deployment/credit-scoring-api \
+            -n credit-scoring \
+            --timeout=300s || (
+              echo "Rollout failed, checking pod status..."
+              kubectl describe pods -n credit-scoring
+              exit 1
+            )
+
+      - name: Wait for pod readiness
+        run: |
+          kubectl wait --for=condition=ready pod \
+            -l app=credit-scoring-api \
+            -n credit-scoring \
+            --timeout=120s || (
+              echo "Pods not ready, checking logs..."
+              kubectl logs -l app=credit-scoring-api -n credit-scoring --tail=50
+              exit 1
+            )
+
+      - name: Get API endpoint
+        id: endpoint
+        run: |
+          # For kind cluster, forward port
+          kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000 &
+          sleep 3
+          echo "url=http://localhost:8000" >> $GITHUB_OUTPUT
+
+      - name: Run smoke tests
+        run: |
+          pip install requests
+          python tests/smoke.py --url ${{ steps.endpoint.outputs.url }} --timeout 60
+
+      - name: Check deployment status
+        if: success()
+        run: |
+          echo "✅ Staging deployment successful!"
+          kubectl get pods,svc -n credit-scoring
+
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          echo "❌ Deployment failed, rolling back..."
+          kubectl rollout undo deployment/credit-scoring-api -n credit-scoring
+          kubectl rollout status deployment/credit-scoring-api -n credit-scoring --timeout=300s
+          exit 1

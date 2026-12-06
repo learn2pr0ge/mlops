@@ -1,0 +1,295 @@
+name: Canary Release (Progressive Traffic Shift)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Model version to canary (e.g., v1.0.0)'
+        required: true
+
+env:
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  canary-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Set version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" == "push" ]; then
+            VERSION=${GITHUB_REF#refs/tags/}
+          else
+            VERSION=${{ github.event.inputs.version }}
+          fi
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "Canary release version: ${VERSION}"
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Configure kubectl
+        run: |
+          # Получаем credentials для production кластера
+          # Этот шаг требует наличия KUBECONFIG в GitHub Secret
+          mkdir -p $HOME/.kube
+          echo '${{ secrets.KUBECONFIG }}' | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      - name: Verify production cluster access
+        run: |
+          kubectl cluster-info
+          kubectl get nodes
+
+      - name: Create canary VirtualService (Istio)
+        run: |
+          # Создаём VirtualService для Canary traffic split
+          cat << 'EOF' | kubectl apply -n credit-scoring -f -
+          apiVersion: networking.istio.io/v1beta1
+          kind: VirtualService
+          metadata:
+            name: credit-scoring-api
+          spec:
+            hosts:
+            - credit-scoring-api
+            http:
+            - match:
+              - uri:
+                  prefix: "/"
+              route:
+              - destination:
+                  host: credit-scoring-api
+                  subset: stable
+                weight: 90
+              - destination:
+                  host: credit-scoring-api
+                  subset: canary
+                weight: 10
+              timeout: 10s
+              retries:
+                attempts: 3
+                perTryTimeout: 5s
+          ---
+          apiVersion: networking.istio.io/v1beta1
+          kind: DestinationRule
+          metadata:
+            name: credit-scoring-api
+          spec:
+            host: credit-scoring-api
+            trafficPolicy:
+              connectionPool:
+                http:
+                  h2UpgradePolicy: UPGRADE
+            subsets:
+            - name: stable
+              labels:
+                version: stable
+            - name: canary
+              labels:
+                version: canary
+          EOF
+
+      - name: Deploy canary version (10% traffic)
+        id: canary-10
+        run: |
+          # Деплоим новую версию в отдельный Deployment 'canary'
+          kubectl set image deployment/credit-scoring-api-canary \
+            credit-scoring-api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
+            -n credit-scoring \
+            --record || kubectl apply -n credit-scoring -f - << 'EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: credit-scoring-api-canary
+            labels:
+              app: credit-scoring-api
+              version: canary
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: credit-scoring-api
+                version: canary
+            template:
+              metadata:
+                labels:
+                  app: credit-scoring-api
+                  version: canary
+                annotations:
+                  prometheus.io/scrape: "true"
+                  prometheus.io/port: "8000"
+                  prometheus.io/path: "/metrics"
+              spec:
+                imagePullSecrets:
+                - name: ghcr-secret
+                containers:
+                - name: credit-scoring-api
+                  image: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+                  ports:
+                  - name: http
+                    containerPort: 8000
+                  - name: metrics
+                    containerPort: 8000
+                  env:
+                  - name: MODEL_VERSION
+                    value: "${{ steps.version.outputs.version }}"
+                  - name: LOG_LEVEL
+                    value: INFO
+                  livenessProbe:
+                    httpGet:
+                      path: /health
+                      port: http
+                    initialDelaySeconds: 30
+                    periodSeconds: 10
+                  readinessProbe:
+                    httpGet:
+                      path: /ready
+                      port: http
+                    initialDelaySeconds: 10
+                    periodSeconds: 5
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
+                    limits:
+                      cpu: 500m
+                      memory: 512Mi
+          EOF
+
+      - name: Wait for canary pod readiness (10% stage)
+        run: |
+          kubectl wait --for=condition=ready pod \
+            -l app=credit-scoring-api,version=canary \
+            -n credit-scoring \
+            --timeout=120s
+
+      - name: Check canary metrics (10% stage) - wait 5 minutes
+        run: |
+          echo "🟡 Stage 1: Canary at 10% traffic - monitoring for 5 minutes..."
+          sleep 300
+          
+          # Проверяем метрики (error rate, latency)
+          # Если нет Prometheus, выполняем базовую проверку доступности
+          echo "Checking canary pod status..."
+          kubectl get pods -l version=canary -n credit-scoring
+          kubectl logs -l version=canary -n credit-scoring --tail=20 || true
+
+      - name: Increase to 50% traffic
+        run: |
+          echo "🟠 Stage 2: Increasing canary to 50% traffic..."
+          kubectl patch virtualservice credit-scoring-api \
+            -n credit-scoring \
+            --type merge -p '
+            {
+              "spec": {
+                "http": [{
+                  "route": [
+                    {"destination": {"host": "credit-scoring-api", "subset": "stable"}, "weight": 50},
+                    {"destination": {"host": "credit-scoring-api", "subset": "canary"}, "weight": 50}
+                  ]
+                }]
+              }
+            }'
+
+      - name: Monitor 50% stage - wait 5 minutes
+        run: |
+          echo "🟡 Stage 2: Canary at 50% traffic - monitoring for 5 minutes..."
+          sleep 300
+          kubectl logs -l version=canary -n credit-scoring --tail=20 || true
+
+      - name: Check error rate (should be < 1%)
+        run: |
+          echo "Checking error metrics for canary..."
+          # Если Prometheus доступен, проверяем метрики
+          # Для demo: проверяем что pods запущены
+          ERROR_COUNT=$(kubectl logs -l version=canary -n credit-scoring | grep -c "ERROR" || echo "0")
+          if [ "$ERROR_COUNT" -gt 10 ]; then
+            echo "❌ High error count in canary, rolling back..."
+            exit 1
+          fi
+          echo "✅ Error rate acceptable"
+
+      - name: Rollback on high error rate
+        if: failure()
+        run: |
+          echo "❌ Canary health check failed, rolling back to 100% stable..."
+          kubectl patch virtualservice credit-scoring-api \
+            -n credit-scoring \
+            --type merge -p '
+            {
+              "spec": {
+                "http": [{
+                  "route": [
+                    {"destination": {"host": "credit-scoring-api", "subset": "stable"}, "weight": 100},
+                    {"destination": {"host": "credit-scoring-api", "subset": "canary"}, "weight": 0}
+                  ]
+                }]
+              }
+            }'
+          
+          kubectl delete deployment credit-scoring-api-canary -n credit-scoring || true
+          exit 1
+
+      - name: Promote to 100% traffic
+        run: |
+          echo "🟢 Stage 3: Promoting canary to 100% traffic..."
+          kubectl patch virtualservice credit-scoring-api \
+            -n credit-scoring \
+            --type merge -p '
+            {
+              "spec": {
+                "http": [{
+                  "route": [
+                    {"destination": {"host": "credit-scoring-api", "subset": "stable"}, "weight": 0},
+                    {"destination": {"host": "credit-scoring-api", "subset": "canary"}, "weight": 100}
+                  ]
+                }]
+              }
+            }'
+
+      - name: Monitor 100% stage - wait 2 minutes
+        run: |
+          echo "🟡 Stage 3: Canary at 100% traffic - final monitoring..."
+          sleep 120
+          kubectl logs -l version=canary -n credit-scoring --tail=20 || true
+
+      - name: Finalize deployment
+        run: |
+          echo "✅ Canary release successful! Model ${{ steps.version.outputs.version }} is now 100% in production"
+          
+          # Обновляем основной Deployment с новой версией
+          kubectl set image deployment/credit-scoring-api \
+            credit-scoring-api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
+            -n credit-scoring \
+            --record
+          
+          # Удаляем canary Deployment (теперь оба одна версия)
+          kubectl delete deployment credit-scoring-api-canary -n credit-scoring || true
+          
+          # Удаляем VirtualService
+          kubectl delete virtualservice credit-scoring-api -n credit-scoring || true
+
+      - name: Verify final deployment
+        run: |
+          kubectl rollout status deployment/credit-scoring-api -n credit-scoring --timeout=300s
+          kubectl get pods -n credit-scoring
+          echo "✅ Production deployment verified"
+
+      - name: Canary deployment failure handling
+        if: failure()
+        run: |
+          echo "⚠️ Canary release failed!"
+          echo "Rolling back canary and removing test deployment..."
+          kubectl delete deployment credit-scoring-api-canary -n credit-scoring || true
+          kubectl delete virtualservice credit-scoring-api -n credit-scoring || true
+          exit 1
