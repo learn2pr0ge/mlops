@@ -326,7 +326,7 @@ jobs:
         uses: helm/kind-action@v1.8.0
         with:
           cluster_name: integration
-          config: kind-config.yaml
+          config: ${{ github.workspace }}/kind-config.yaml
           wait: 300s
 
       - name: Verify cluster is ready
