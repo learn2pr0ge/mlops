@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-api
+  namespace: credit-scoring
+spec:
+  # ClusterIP: доступен только внутри кластера, снаружи API не виден
+  type: ClusterIP
+  # запросы идут в поды с этой меткой (та же, что в Deployment)
+  selector:
+    app: credit-scoring-api
+  ports:
+    - port: 8000
+      targetPort: 8000

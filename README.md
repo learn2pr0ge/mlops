@@ -540,7 +540,46 @@ make docker-compose-down
 ```bash
 make docker-clean
 ```
+## Kubernetes (minikube)
 
+Манифесты в `k8s/`:
+
+| Файл | Что делает |
+|---|---|
+| `namespace.yaml` | namespace `credit-scoring` |
+| `api-configmap.yaml` | настройки uvicorn (`UVICORN_LOG_LEVEL`, `UVICORN_WORKERS`) |
+| `api-deployment.yaml` | API, 2 реплики, RollingUpdate, readiness/liveness на `/healthcheck` |
+| `api-service.yaml` | ClusterIP `credit-scoring-api:8000`, на него проксирует nginx |
+| `frontend.yaml` | Deployment и Service фронтенда |
+| `ingress.yaml` | вход снаружи `credit-scoring.local`, basic auth из Secret |
+
+```mermaid
+flowchart LR
+    B[Браузер] --> I[Ingress + basic auth]
+    I --> F[frontend nginx]
+    F -->|/api/| S[Service API]
+    S --> P1[Pod API]
+    S --> P2[Pod API]
+```
+
+Запуск:
+
+    minikube start --driver=docker --cpus=4 --memory=6g
+    minikube addons enable ingress
+    minikube image load credit-scoring-api:after
+    minikube image load credit-scoring-frontend:latest
+
+    kubectl apply -f k8s/namespace.yaml
+
+    # Secret с паролем создается руками и не хранится в git
+    echo "admin:$(openssl passwd -apr1 'пароль')" > auth
+    kubectl create secret generic basic-auth --from-file=auth -n credit-scoring
+    rm auth
+
+    kubectl apply -f k8s/
+    echo "$(minikube ip) credit-scoring.local" | sudo tee -a /etc/hosts
+
+Сайт: http://credit-scoring.local
 
 ## API (FastAPI)
 
