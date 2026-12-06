@@ -110,18 +110,20 @@ jobs:
               exit 1
             )
 
-      - name: Get API endpoint
-        id: endpoint
-        run: |
-          # For kind cluster, forward port
-          kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000 &
-          sleep 3
-          echo "url=http://localhost:8000" >> $GITHUB_OUTPUT
-
       - name: Run smoke tests
         run: |
           pip install requests
-          python tests/smoke.py --url ${{ steps.endpoint.outputs.url }} --timeout 60
+          # port-forward живёт внутри этого же шага, иначе умирает вместе с предыдущим
+          kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000 &
+          PF_PID=$!
+          # ждём, пока форвард поднимется и API ответит на /healthcheck
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/healthcheck >/dev/null && break || sleep 2
+          done
+          python tests/smoke.py --url http://localhost:8000 --timeout 60
+          STATUS=$?
+          kill $PF_PID || true
+          exit $STATUS
 
       - name: Check deployment status
         if: success()
