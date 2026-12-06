@@ -125,7 +125,10 @@ credit-card-clients/
 ├── Dockerfile                       # Образ API (multi-stage: builder + dvc + runtime)
 ├── Makefile                         # Команды (25+ целей: data, train, serve, docker, k8s, tf)
 ├── dvc.yaml                         # DVC pipeline (стадии: prepare, train)
-├── requirements.txt                 # Python зависимости (3.13)
+├── requirements.txt                 # Полные зависимости (train/test): torch, onnx, mlflow
+├── requirements-api.txt             # Зависимости API (Docker runtime)
+├── requirements-dev.txt             # Линтеры и security (code-quality, security job)
+├── requirements-data.txt            # Валидация данных (data-validation job)
 ├── pyproject.toml                   # Конфиг проекта (black, isort)
 ├── setup.cfg                        # Конфиг flake8
 ├── start.sh                         # Скрипт полного запуска (Linux)
@@ -1111,6 +1114,11 @@ dvc status   # Посмотреть статус
 - **code-quality** — проверка форматирования (black, isort) и линтинг (flake8)
 - **data-validation** — скачивание датасета, подготовка данных и валидация Great Expectations
 - **test** — запуск pytest с подсчётом покрытия
+
+Чтобы не тянуть torch/CUDA туда, где они не нужны, зависимости разделены:
+`code-quality` и `security` ставят `requirements-dev.txt` (линтеры + security-тулзы),
+`data-validation` — `requirements-data.txt` (pandas + great_expectations), а полный
+`requirements.txt` ставят только `model-build` и `test` (им нужен torch/onnx/sklearn).
 
 Расширение CI (security scan, деплой в kind) — на этапе 4.
 

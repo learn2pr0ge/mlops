@@ -44,7 +44,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements-dev.txt
 
     - name: Code formatting check (Black)
       run: black --check --diff .
@@ -185,7 +185,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements-data.txt
 
     - name: Download dataset from GitHub Releases
       run: |
@@ -229,7 +229,7 @@ jobs:
     - name: Install security tools
       run: |
         python -m pip install --upgrade pip
-        pip install bandit pip-audit checkov
+        pip install -r requirements-dev.txt
 
     - name: Bandit security check (code vulnerabilities)
       run: bandit -r src -ll -f json -o /tmp/bandit-report.json || true
@@ -274,7 +274,7 @@ jobs:
         images: ghcr.io/${{ github.repository }}
         tags: |
           type=ref,event=branch
-          type=sha,prefix={{branch}}-
+          type=sha,prefix={{branch}}-,format=long
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
 
@@ -284,32 +284,37 @@ jobs:
         context: .
         file: ./Dockerfile
         push: ${{ github.ref == 'refs/heads/main' }}
-        load: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
+    # Trivy сканит образ только на main (на PR образ в GHCR не пушится)
     - name: Run Trivy vulnerability scanner
       uses: aquasecurity/trivy-action@master
+      if: github.ref == 'refs/heads/main'
+      continue-on-error: true
       with:
         image-ref: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
         format: 'sarif'
         output: 'trivy-results.sarif'
         severity: 'CRITICAL,HIGH'
 
+    # загружаем отчёт только если Trivy реально создал sarif-файл
     - name: Upload Trivy results to GitHub Security
       uses: github/codeql-action/upload-sarif@v4
-      if: success() && github.event_name != 'pull_request'
+      if: github.ref == 'refs/heads/main' && hashFiles('trivy-results.sarif') != ''
       with:
         sarif_file: 'trivy-results.sarif'
         category: 'trivy-image-scan'
 
   # Интеграционный тест: деплой в kind-кластер и smoke-тест
+  # запускаем только на main, т.к. образ в GHCR пушится только оттуда
   deploy-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: build-docker
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: read
@@ -344,7 +349,8 @@ jobs:
       - name: Get latest image tag
         id: image
         run: |
-          IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.sha }}"
+          # тег совпадает с тем, что пушит metadata-action (type=sha,prefix={{branch}}-)
+          IMAGE_TAG="ghcr.io/${{ github.repository }}:main-${{ github.sha }}"
           echo "tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
           echo "Using image: ${IMAGE_TAG}"
 

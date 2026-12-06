@@ -36,7 +36,6 @@ WORKDIR /app
 # модели и данные из стадии dvc
 COPY --from=dvc /repo/models/model.pkl /repo/models/model_quantized.onnx ./models/
 COPY --from=dvc /repo/data/processed/X_train.csv ./data/processed/
-COPY --from=dvc /repo/models/model.pkl /repo/models/model_quantized.onnx ./models/
 
 # код API
 COPY src/ ./src/

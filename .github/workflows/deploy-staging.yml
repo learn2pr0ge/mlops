@@ -39,12 +39,8 @@ jobs:
       - name: Get latest image tag
         id: image
         run: |
-          # Если образ пушился на main, берём последний
-          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
-            IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.sha }}"
-          else
-            IMAGE_TAG="ghcr.io/${{ github.repository }}:main-${{ github.sha }}"
-          fi
+          # тег совпадает с тем, что пушит metadata-action в ci-cd.yml (main-<полный sha>)
+          IMAGE_TAG="ghcr.io/${{ github.repository }}:main-${{ github.sha }}"
           echo "tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
           echo "Using image: ${IMAGE_TAG}"
 

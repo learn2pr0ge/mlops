@@ -19,11 +19,14 @@ spec:
       labels:
         app: credit-scoring-api
     spec:
+      # секрет для доступа к приватному образу в GHCR (создаётся в CI)
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: api
-          image: credit-scoring-api:after
-          # образ загружен в minikube вручную, из интернета не качаем
-          imagePullPolicy: IfNotPresent
+          # плейсхолдер: реальный тег подставляется через kubectl set image
+          image: ghcr.io/learn2pr0ge/mlops:main
+          imagePullPolicy: Always
           ports:
             - containerPort: 8000
           envFrom:
