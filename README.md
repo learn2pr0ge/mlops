@@ -898,6 +898,10 @@ GitHub Actions показывает статус каждого job'а:
 - `deploy-staging` (ручной): kind кластер для staging, развёртывание и smoke-тест
 - `canary-release` (на релизе): 3 стадии Canary успешны, model в production
 
+**Скриншот успешного прогона:**
+
+![CI/CD успешный прогон](./screen_ci-cd.png)
+
 ---
 
 ### Docker Compose (полный стек локально)
