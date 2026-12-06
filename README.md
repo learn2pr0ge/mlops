@@ -8,7 +8,7 @@
 
 ## Статус проекта
 
-Делаем по этапам, строго по порядку. Галочка — этап сдан (критерий готовности подтверждён).
+Делаем по этапам, строго по порядку. Галочка — этап сдан (критерий готовности подтвёрждён).
 
 | Этап | Что | Баллы | Статус |
 |------|-----|-------|--------|
@@ -46,48 +46,209 @@
 credit-card-clients/
 ├── .github/
 │   └── workflows/
-│       └── ci-cd.yml          # CI/CD пайплайн (линтеры, валидация данных, тесты)
-├── data/                      # Данные (версионируются DVC, в git не лежат)
-│   ├── raw/                   # Сырые данные + очищенный датасет (23 признака + target)
-│   ├── expectations/          # Датасет с фичами для проверки Great Expectations
-│   └── processed/             # Финальный датасет + X_train/X_test.csv (дрифт) + test.csv (валидация ONNX)
+│       └── ci-cd.yml                # CI/CD пайплайн (линтеры, валидация данных, тесты)
+├── data/                            # Данные (версионируются DVC, в git не лежат)
+│   ├── raw/                         # Сырые данные + очищенный датасет (23 признака + target)
+│   ├── expectations/                # Датасет с фичами для проверки Great Expectations
+│   └── processed/                   # Финальный датасет + X_train/X_test.csv (дрифт) + test.csv
 ├── metrics/
-│   └── metrics.json           # Метрики лучшей модели для DVC
-├── models/                    # Модели (версионируются DVC, в git только .dvc)
-│   ├── model.pkl              # Лучшая sklearn-модель
-│   ├── model.pt               # Веса нейросети (этап 1.1)
-│   ├── scaler.pkl             # StandardScaler нейросети (этап 1.1)
-│   └── model.onnx             # Нейросеть в ONNX (этап 1.2)
+│   └── metrics.json                 # Метрики лучшей модели для DVC
+├── models/                          # Модели (версионируются DVC, в git только .dvc)
+│   ├── model.pkl                    # Лучшая sklearn-модель
+│   ├── model.pt                     # Веса нейросети (этап 1.1)
+│   ├── scaler.pkl                   # StandardScaler нейросети
+│   ├── model.onnx                   # Нейросеть в ONNX (этап 1.2)
+│   └── model_quantized.onnx         # Квантованная ONNX (INT8, этап 1.4)
 ├── notebooks/
-│   └── eda.ipynb              # Разведочный анализ данных (EDA)
-├── src/                       # Весь исходный код
-│   ├── run_pipeline.py        # Прогоняет полный пайплайн (данные + обучение)
+│   └── eda.ipynb                    # Разведочный анализ данных (EDA)
+├── src/                             # Весь исходный код
+│   ├── run_pipeline.py              # Прогоняет полный пайплайн (данные + обучение)
 │   ├── data/
-│   │   ├── make_dataset.py    # Загрузка и очистка данных
-│   │   └── validation.py      # Валидация данных через Great Expectations
+│   │   ├── make_dataset.py          # Загрузка и очистка данных
+│   │   └── validation.py            # Валидация через Great Expectations
 │   ├── features/
-│   │   └── build_features.py  # Фичеринг (новые признаки)
+│   │   └── build_features.py        # Фичеринг (новые признаки)
 │   ├── models/
-│   │   ├── pipeline.py        # Sklearn pipeline (препроцессинг + модель)
-│   │   ├── train.py           # Обучение sklearn-моделей, MLflow, выбор лучшей
-│   │   ├── nn.py              # Нейросеть на PyTorch (этап 1.1)
-│   │   ├── onnx_conversion.py # Экспорт нейросети в ONNX (этап 1.2)
-│   │   └── validate_onnx.py   # Сверка выходов PyTorch и ONNX (этап 1.3)
+│   │   ├── pipeline.py              # Sklearn pipeline (препроцессинг + модель)
+│   │   ├── train.py                 # Обучение sklearn-моделей, MLflow, выбор лучшей
+│   │   ├── nn.py                    # Нейросеть PyTorch (этап 1.1)
+│   │   ├── onnx_conversion.py       # Экспорт в ONNX (этап 1.2)
+│   │   ├── validate_onnx.py         # Валидация конвертации (этап 1.3)
+│   │   ├── quantize_model.py        # Квантование INT8 (этап 1.4)
+│   │   ├── compare_quantization.py  # Сравнение FP32 и INT8
+│   │   └── benchmark.py             # Бенчмарк latency (этап 1.5)
 │   └── api/
-│       ├── api_model.py       # FastAPI приложение с endpoint /predict
-│       ├── detect_drift.py    # Детекция дрифта данных (KS-тест, хи-квадрат)
-│       └── check_api.py       # Нагрузочная отправка запросов на /predict
-├── tests/                     # Pytest тесты
-├── Dockerfile                 # Образ с FastAPI приложением
-├── Makefile                   # Удобные команды (data, train, serve, test, lint)
-├── dvc.yaml                   # DVC pipeline (стадии prepare и train)
-├── requirements.txt           # Python зависимости
-├── pyproject.toml             # Конфиг проекта + black/isort
-├── setup.cfg                  # Конфиг flake8
-├── start.sh                   # Скрипт полного запуска для Linux
-├── BENCHMARK.md               # Отчёт этапа 1.5 (latency, throughput, рекомендации)
-├── LICENSE                    # Лицензия MIT
+│       ├── api_model.py             # FastAPI приложение (endpoints: /predict, /predict-nn)
+│       ├── detect_drift.py          # Детекция дрифта (KS-тест, хи-квадрат)
+│       ├── locust_load_test.py      # Locust для нагрузочного тестирования
+│       └── run_cpu_benchmark.sh     # Docker с лимитами CPU
+├── tests/                           # Pytest тесты
+│   ├── conftest.py                  # Общие фикстуры
+│   ├── test_data.py                 # Тесты обработки данных
+│   ├── test_features.py             # Тесты фичеринга
+│   ├── test_models.py               # Тесты моделей
+│   ├── test_onnx.py                 # Тесты ONNX (экспорт, граф)
+│   ├── test_validate_onnx.py        # Тесты валидации конвертации
+│   ├── test_quantization.py         # Тесты квантования
+│   └── test_api.py                  # Тесты FastAPI эндпоинтов
+├── k8s/                             # Kubernetes манифесты
+│   ├── namespace.yaml               # Namespace credit-scoring
+│   ├── api-deployment.yaml          # Deployment API (2 реплики, RollingUpdate)
+│   ├── api-service.yaml             # ClusterIP Service (port 8000)
+│   ├── api-configmap.yaml           # ConfigMap для uvicorn
+│   ├── frontend.yaml                # Deployment и Service frontend (port 80)
+│   ├── ingress.yaml                 # Ingress с basic-auth к frontend и API
+│   └── api-hpa.yaml                 # HorizontalPodAutoscaler (2-5 реплик, 70% CPU)
+├── frontend/                        # Frontend (HTML + nginx)
+│   ├── Dockerfile                   # nginx:1.27-alpine, минималистичный
+│   ├── index.html                   # Интерактивная форма (23 признака, fetch)
+│   └── nginx.conf                   # Проксирование /api/ к API
+├── infrastructure/                  # Terraform для Yandex Cloud
+│   ├── modules/
+│   │   ├── network/                 # VPC, подсети, security groups
+│   │   ├── kubernetes/              # Managed k8s, node groups CPU/GPU, SA, KMS
+│   │   ├── storage/                 # Бакеты (DVC, MLflow), Container Registry
+│   │   └── monitoring/              # kube-prometheus-stack (helm)
+│   ├── environments/
+│   │   ├── staging/                 # 1 зона, зональный мастер, прерываемые ноды
+│   │   └── production/              # 3 зоны, региональный мастер
+│   ├── scripts/
+│   │   ├── bootstrap.sh             # Создание бакета для state
+│   │   └── check.sh                 # fmt + validate без облака
+│   └── README.md                    # Инструкция по запуску (apply на реальном облаке)
+├── docs/                            # Документация проекта
+│   ├── STYLE.md                     # Стиль кода студента
+│   ├── PROGRESS.md                  # Чек-лист этапов проекта
+│   ├── WIKI.md                      # Справочник по заданию (разделы этапов 1-8)
+│   └── GIT-WORKFLOW.md              # Workflow разработки
+├── docker-compose.yml               # Полный стек локально (API + Frontend)
+├── Dockerfile                       # Образ API (multi-stage: builder + dvc + runtime)
+├── Makefile                         # Команды (25+ целей: data, train, serve, docker, k8s, tf)
+├── dvc.yaml                         # DVC pipeline (стадии: prepare, train)
+├── requirements.txt                 # Python зависимости (3.13)
+├── pyproject.toml                   # Конфиг проекта (black, isort)
+├── setup.cfg                        # Конфиг flake8
+├── start.sh                         # Скрипт полного запуска (Linux)
+├── BENCHMARK.md                     # Отчёт этапа 1.5 (latency, throughput)
+├── LICENSE                          # Лицензия MIT
 └── README.md
+```
+
+## Структура директорий
+
+| Директория | Назначение | Ключевые файлы |
+|-----------|-----------|----------------|
+| `.github/workflows/` | CI/CD пайплайны | `ci-cd.yml` — проверка кода, данных, тесты на каждый push |
+| `data/` | Данные (DVC-версионируются) | `raw/` — сырые данные, `processed/` — готовые features, train/test |
+| `models/` | Обученные модели (DVC) | `model.pkl` (sklearn), `model.pt`, `model.onnx`, `model_quantized.onnx` |
+| `notebooks/` | Jupyter ноутбуки | `eda.ipynb` — разведочный анализ |
+| `src/` | Весь исходный код | `data/`, `features/`, `models/`, `api/` — модули обработки и API |
+| `src/data/` | Загрузка и валидация | `make_dataset.py`, `validation.py` (Great Expectations) |
+| `src/features/` | Инженирия признаков | `build_features.py` — создание новых признаков |
+| `src/models/` | Модели и оптимизация | PyTorch MLP, ONNX экспорт, квантование, бенчмарк |
+| `src/api/` | FastAPI приложение | `api_model.py` (/predict, /predict-nn), detect_drift, load_test |
+| `tests/` | Автотесты (pytest) | Покрытие: data, features, models, ONNX, API |
+| `k8s/` | Kubernetes манифесты | Deployment, Service, Ingress, HPA, ConfigMap для minikube |
+| `frontend/` | Web-форма (HTML + nginx) | `index.html` (23 признака), `nginx.conf`, `Dockerfile` |
+| `infrastructure/` | Terraform (Yandex Cloud) | Модули: network, kubernetes, storage, monitoring; staging/production окружения |
+| `infrastructure/modules/` | Компоненты инфраструктуры | network (VPC), kubernetes (k8s), storage (бакеты), monitoring (Prometheus) |
+| `docs/` | Документация | `STYLE.md` (стиль), `PROGRESS.md` (чек-лист), `WIKI.md` (справочник) |
+
+## Как запустить каждый компонент
+
+### Пайплайн данных и обучения
+
+```bash
+# Полный пайплайн (подготовка + фичеринг + валидация + обучение)
+make prepare
+
+# Или по отдельности
+make data        # Загрузка и подготовка
+make train       # Обучение sklearn-моделей
+```
+
+### Нейросеть и ONNX
+
+```bash
+make train-nn              # Обучение PyTorch MLP
+make onnx                  # Экспорт в ONNX
+make validate-onnx        # Валидация конвертации
+make quantize              # Квантование INT8
+make compare-quantization  # Сравнение FP32 vs INT8
+make benchmark             # Бенчмарк latency/throughput
+```
+
+### API сервер
+
+```bash
+# Локально (Python)
+make serve
+
+# Через Docker
+make docker-build
+make docker-run
+
+# Полный стек (API + Frontend) через docker-compose
+make docker-compose-up
+```
+
+### Kubernetes (minikube)
+
+```bash
+# Включить необходимые addons
+minikube addons enable ingress
+minikube addons enable metrics-server
+
+# Собрать образы
+make docker-build
+make docker-build-frontend
+
+# Загрузить в minikube
+minikube image load credit-scoring-api:latest
+minikube image load credit-scoring-frontend:latest
+
+# Развернуть все манифесты
+kubectl apply -f k8s/
+
+# Проверить статус
+kubectl get pods,svc,ingress,hpa -n credit-scoring
+
+# Запустить миникубе туннель (отдельный терминал)
+minikube tunnel
+
+# Тестировать через Ingress
+curl -u admin:1234 http://credit-scoring.local/
+```
+
+### Terraform (проверка без облака)
+
+```bash
+# Проверить форматирование и валидность
+make tf-check
+
+# Развернуть на реальном облаке (bootstrap, init, apply, destroy)
+# см. infrastructure/README.md для полных инструкций
+```
+
+### Тестирование
+
+```bash
+# Все тесты
+make test
+
+# С подсчётом покрытия
+make test-cov
+
+# Только линтеры
+make lint
+```
+
+### Разработка
+
+```bash
+make format    # Форматирование (isort + black)
+make lint      # Проверка линтерами (flake8, isort, black)
+make clean     # Очистка кэша и артефактов
 ```
 
 ## Быстрый старт
@@ -194,7 +355,7 @@ recall 0.3587, f1 0.4650, ROC-AUC 0.7814. ROC-кривая логируется 
 Нейросеть на PyTorch в `src/models/nn.py` — MLP 23→64→32→16→1
 (Linear + BatchNorm + ReLU + Dropout 0.3 в каждом блоке). Учится на сырых 23 признаках
 из `data/raw/credit-scoring-model-cleaned.csv` (без фичеринга), лосс
-`BCEWithLogitsLoss(pos_weight)` учитывает дисбаланс классов (~22% дефолтов).
+`BCEWithLogitsLoss(pos_weight)` учитвает дисбаланс классов (~22% дефолтов).
 
 Запуск:
 
@@ -233,7 +394,7 @@ recall — она ловит больше реальных дефолтов, ч�
 
 Нормализация вшита внутрь ONNX: обёртка `ExportWrapper` делает `(x - mean) / scale`,
 прогоняет сеть и применяет `sigmoid`. Поэтому ONNX-модель принимает **сырые 23 признака**
-и сразу отдаёт вероятность дефолта — scaler не нужно тащить отдельно в API.
+и сразу отдаёт вероятность дефолта — scaler не нужно тащить отдельно в API приложение.
 
 Запуск:
 
@@ -253,7 +414,7 @@ python src/models/onnx_conversion.py
 
 Используется старый TorchScript-экспортёр (`dynamo=False`): новый (dynamo) в torch 2.15
 требует отдельный пакет `onnxscript`, а для простого MLP старый экспортёр надёжнее и не
-тянет лишнюю зависимость. Модель `models/model.onnx` под DVC (в git — только `.dvc`-файл).
+тянет лишнюю зависимость. Модель `models/model.onnx` под DVC (в git — только `.dvc`-файлы).
 
 Тесты в `tests/test_onnx.py` (запуск `make test` или `pytest tests/test_onnx.py`): модель
 строится на лету (рандомные веса `Net` + scaler), экспорт идёт в память. Проверяют
@@ -295,7 +456,7 @@ ONNX conversion OK
 
 Расхождение порядка 1e-7 — это обычная погрешность float32, модель не сломалась.
 Тесты в `tests/test_validate_onnx.py` проверяют ту же логику на лету (рандомные веса,
-экспорт в память): форму выхода `predict_torch`, совпадение выходов и решений PyTorch и ONNX.
+экспорт в памяти): форму выхода `predict_torch`, совпадение выходов и решений PyTorch и ONNX.
 
 ### 1.4 Квантование (INT8) (сделано)
 
@@ -423,7 +584,7 @@ make tf-check          # terraform fmt -check + validate во всех папк�
 
 ## Этап 3. Контейнеризация и Kubernetes (в работе)
 
-### 3.1 Docker-образ API ✅
+### 3.1 Docker-образ API [ГОТОВО]
 
 Dockerfile multi-stage, 3 стадии:
 
@@ -450,7 +611,7 @@ make docker-run
 curl http://localhost:8000/healthcheck
 ```
 
-### 3.2 Frontend ✅
+### 3.2 Frontend [ГОТОВО]
 
 Папка `frontend/`: HTML-форма на 23 признака с поддержкой обоих эндпоинтов (`/predict` и `/predict-nn`), работает через `fetch`.
 
@@ -487,9 +648,9 @@ make docker-compose-down
 # docker stop credit-scoring-api csm-frontend && docker network rm csm-net
 ```
 
-### 3.3 Манифесты Kubernetes (готово)
+### 3.3 Манифесты Kubernetes [ГОТОВО]
 
-Манифесты хранятся в `k8s/` и содержат полный стек развертывания на minikube:
+Манифесты хранятся в `k8s/` и содержат полный стек развёртывания на minikube:
 
 | Файл | Что делает |
 |------|-----------|
@@ -538,7 +699,7 @@ curl -u admin:1234 http://credit-scoring.local/api/predict -X POST \
   -d '{"LIMIT_BAL":50000,"SEX":1,...}'
 ```
 
-### 3.4 Масштабирование (HPA) (готово)
+### 3.4 Масштабирование (HPA) [ГОТОВО]
 
 HorizontalPodAutoscaler (HPA) автоматически масштабирует API с 2 до 5 реплик при росте нагрузки.
 
@@ -630,7 +791,7 @@ curl -X POST http://localhost:8000/predict \
     "BILL_AMT4": 8000.0, "BILL_AMT5": 6000.0, "BILL_AMT6": 4000.0,
     "PAY_AMT1": 2000.0, "PAY_AMT2": 1500.0, "PAY_AMT3": 1000.0,
     "PAY_AMT4": 800.0, "PAY_AMT5": 600.0, "PAY_AMT6": 500.0
-  }'
+  }' | python -m json.tool
 ```
 
 Пример ответа:
@@ -654,15 +815,15 @@ curl -X POST http://localhost:8000/predict-nn \
     "BILL_AMT4": 8000.0, "BILL_AMT5": 6000.0, "BILL_AMT6": 4000.0,
     "PAY_AMT1": 2000.0, "PAY_AMT2": 1500.0, "PAY_AMT3": 1000.0,
     "PAY_AMT4": 800.0, "PAY_AMT5": 600.0, "PAY_AMT6": 500.0
-  }'
+  }' | python -m json.tool
 ```
 
 Пример ответа:
 
 ```json
 {
-  "default":0, 
-  "probability":0.3086
+  "default": 0, 
+  "probability": 0.3086
 }     
 ```
 
