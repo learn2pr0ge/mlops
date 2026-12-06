@@ -251,6 +251,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write
     outputs:
       image-tag: ${{ steps.meta.outputs.tags }}
     steps:
@@ -298,8 +299,8 @@ jobs:
         severity: 'CRITICAL,HIGH'
 
     - name: Upload Trivy results to GitHub Security
-      uses: github/codeql-action/upload-sarif@v3
-      if: success()
+      uses: github/codeql-action/upload-sarif@v4
+      if: success() && github.event_name != 'pull_request'
       with:
         sarif_file: 'trivy-results.sarif'
         category: 'trivy-image-scan'
