@@ -386,7 +386,7 @@ jobs:
       - name: Patch deployment image
         run: |
           kubectl set image deployment/credit-scoring-api \
-            credit-scoring-api=${{ steps.image.outputs.tag }} \
+            api=${{ steps.image.outputs.tag }} \
             -n credit-scoring \
             --record
 

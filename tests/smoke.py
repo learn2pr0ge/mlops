@@ -8,14 +8,14 @@ import requests
 
 
 def wait_for_api(url: str, timeout_sec: int = 300, check_interval: int = 5) -> bool:
-    """Ждём, пока API станет доступен на эндпоинте /health"""
+    """Ждём, пока API станет доступен на эндпоинте /healthcheck"""
     start_time = time.time()
     while time.time() - start_time < timeout_sec:
         try:
-            response = requests.get(f"{url}/health", timeout=5)
+            response = requests.get(f"{url}/healthcheck", timeout=5)
             if response.status_code == 200:
                 elapsed = int(time.time() - start_time)
-                print(f"API доступен (ждали {elapsed}с): {url}/health")
+                print(f"API доступен (ждали {elapsed}с): {url}/healthcheck")
                 return True
         except requests.RequestException:
             elapsed = int(time.time() - start_time)
@@ -27,17 +27,17 @@ def wait_for_api(url: str, timeout_sec: int = 300, check_interval: int = 5) -> b
 
 
 def test_health(url: str) -> bool:
-    """Проверяем эндпоинт /health"""
+    """Проверяем эндпоинт /healthcheck"""
     try:
-        response = requests.get(f"{url}/health", timeout=10)
+        response = requests.get(f"{url}/healthcheck", timeout=10)
         if response.status_code == 200:
-            print("OK: /health эндпоинт работает")
+            print("OK: /healthcheck эндпоинт работает")
             return True
         else:
-            print(f"FAIL: /health вернул статус {response.status_code}")
+            print(f"FAIL: /healthcheck вернул статус {response.status_code}")
             return False
     except Exception as e:
-        print(f"FAIL: /health ошибка: {e}")
+        print(f"FAIL: /healthcheck ошибка: {e}")
         return False
 
 
@@ -47,7 +47,7 @@ def test_predict(url: str) -> bool:
     test_data = {
         "LIMIT_BAL": 50000.0,
         "AGE": 35,
-        "PAY_1": -1,
+        "PAY_0": -1,
         "PAY_2": -1,
         "PAY_3": -1,
         "PAY_4": -1,
@@ -122,10 +122,10 @@ def main() -> int:
         print("FAIL: API недоступен")
         return 1
 
-    # Шаг 2: проверяем /health
-    print("\n2. Проверка /health эндпоинта...")
+    # Шаг 2: проверяем /healthcheck
+    print("\n2. Проверка /healthcheck эндпоинта...")
     if not test_health(args.url):
-        print("FAIL: /health тест провалился")
+        print("FAIL: /healthcheck тест провалился")
         return 1
 
     # Шаг 3: проверяем /predict

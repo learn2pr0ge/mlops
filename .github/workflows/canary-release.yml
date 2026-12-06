@@ -104,7 +104,7 @@ jobs:
         run: |
           # Деплоим новую версию в отдельный Deployment 'canary'
           kubectl set image deployment/credit-scoring-api-canary \
-            credit-scoring-api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
+            api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
             -n credit-scoring \
             --record || kubectl apply -n credit-scoring -f - << 'EOF'
           apiVersion: apps/v1
@@ -147,13 +147,13 @@ jobs:
                     value: INFO
                   livenessProbe:
                     httpGet:
-                      path: /health
+                      path: /healthcheck
                       port: http
                     initialDelaySeconds: 30
                     periodSeconds: 10
                   readinessProbe:
                     httpGet:
-                      path: /ready
+                      path: /healthcheck
                       port: http
                     initialDelaySeconds: 10
                     periodSeconds: 5
@@ -269,7 +269,7 @@ jobs:
           
           # Обновляем основной Deployment с новой версией
           kubectl set image deployment/credit-scoring-api \
-            credit-scoring-api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
+            api=ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }} \
             -n credit-scoring \
             --record
           
