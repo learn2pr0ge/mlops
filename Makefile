@@ -55,6 +55,21 @@ compare-quantization:
 benchmark:
 	$(PYTHON_INTERPRETER) -m src.models.benchmark
 
+## Отчёт о дрейфе данных через Evidently (этап 6.1)
+.PHONY: drift-report
+drift-report:
+	$(PYTHON_INTERPRETER) -m src.models.evidently_report
+
+## Падение качества модели при дрейфе данных (этап 6.2)
+.PHONY: concept-drift
+concept-drift:
+	$(PYTHON_INTERPRETER) -m src.models.concept_drift
+
+## Регистрация двух версий модели в MLflow Registry (этап 6.3)
+.PHONY: register-models
+register-models:
+	$(PYTHON_INTERPRETER) -m src.models.register_models
+
 ## Прогоняем весь DVC pipeline
 .PHONY: repro
 repro:

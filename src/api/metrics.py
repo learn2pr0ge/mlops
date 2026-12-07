@@ -11,12 +11,13 @@ ERRORS = Counter("scoring_errors_total", "Ошибки API", ["endpoint"])
 # Время ответа по эндпоинту
 LATENCY = Histogram("scoring_latency_seconds", "Время ответа", ["endpoint"])
 
-# Решения модели: default / non_default
-PREDICTIONS = Counter("scoring_predictions_total", "Решения модели", ["decision"])
+# Решения модели: default / non_default, с версией модели (A/B, этап 6.3)
+PREDICTIONS = Counter("scoring_predictions_total", "Решения модели", ["decision", "model_version"])
 
-# Распределение предсказанной вероятности дефолта (бины от 0 до 1)
+# Распределение предсказанной вероятности дефолта (бины от 0 до 1), с версией модели
 SCORE = Histogram(
     "scoring_probability",
     "Вероятность дефолта",
+    ["model_version"],
     buckets=[i / 10 for i in range(11)],
 )

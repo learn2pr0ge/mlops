@@ -4,7 +4,15 @@ import pandas as pd
 from pydantic import ValidationError
 import pytest
 
-from src.api.api_model import Client, Prediction, healthcheck, predict, prepare_features
+from src.api.api_model import (
+    Client,
+    Prediction,
+    choose_model,
+    healthcheck,
+    predict,
+    predict_nn,
+    prepare_features,
+)
 
 
 class TestApi:
@@ -59,3 +67,29 @@ class TestApi:
         ## Тест проверяет что healthcheck работает
         response = asyncio.run(healthcheck())
         assert response.status_code == 200
+
+    def test_predict_returns_model_version(self, valid_client):
+        ## Тест проверяет что /predict отдаёт версию модели (этап 6.3)
+        result = asyncio.run(predict(Client(**valid_client)))
+        assert result.model_version == "gb-sklearn"
+
+    def test_predict_nn_returns_model_version(self, valid_client):
+        ## Тест проверяет что /predict-nn отдаёт версию модели (A/B)
+        result = asyncio.run(predict_nn(Client(**valid_client)))
+        assert isinstance(result, Prediction)
+        assert result.model_version in ("nn-fp32-champion", "nn-int8-challenger")
+
+    def test_ab_routing_is_deterministic(self, valid_client):
+        ## Тест проверяет что один и тот же вход всегда идёт в одну версию
+        import numpy as np
+
+        client_dict = valid_client.copy()
+        client_dict["PAY_1"] = client_dict.pop("PAY_0")
+        from src.api.api_model import FEATURES_ORDER
+
+        features = np.array([client_dict[f] for f in FEATURES_ORDER], dtype=np.float32).reshape(
+            1, -1
+        )
+        _, version_1 = choose_model(features)
+        _, version_2 = choose_model(features)
+        assert version_1 == version_2

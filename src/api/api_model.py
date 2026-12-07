@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from pathlib import Path
 import pickle
@@ -64,16 +65,30 @@ try:
 except FileNotFoundError as exc:
     raise RuntimeError("Нет файла модели") from exc
 
-# Загрузка ONNX модели (INT8)
-onnx_session = None
-try:
-    onnx_model_path = f"{path}/models/model_quantized.onnx"
-    onnx_session = rt.InferenceSession(onnx_model_path, providers=["CPUExecutionProvider"])
-    logger.info("ONNX модель (INT8) загружена успешно")
-except FileNotFoundError:
-    logger.warning("ONNX модель не найдена, эндпоинт /predict-nn будет недоступен")
-except Exception as exc:
-    logger.error(f"Ошибка при загрузке ONNX модели: {exc}")
+# Версии моделей для A/B (этап 6.3)
+MODEL_VERSION_CHAMPION = "nn-fp32-champion"
+MODEL_VERSION_CHALLENGER = "nn-int8-challenger"
+MODEL_VERSION_SKLEARN = "gb-sklearn"
+
+
+# Загрузка одной ONNX-сессии
+def load_onnx_session(model_file: str, label: str):
+    try:
+        session = rt.InferenceSession(
+            f"{path}/models/{model_file}", providers=["CPUExecutionProvider"]
+        )
+        logger.info(f"ONNX модель {label} загружена успешно")
+        return session
+    except FileNotFoundError:
+        logger.warning(f"ONNX модель {label} не найдена")
+    except Exception as exc:
+        logger.error(f"Ошибка при загрузке ONNX модели {label}: {exc}")
+    return None
+
+
+# Две версии нейросети: champion (FP32) и challenger (INT8)
+onnx_session_champion = load_onnx_session("model.onnx", MODEL_VERSION_CHAMPION)
+onnx_session_challenger = load_onnx_session("model_quantized.onnx", MODEL_VERSION_CHALLENGER)
 
 # Порядок 23 признаков для ONNX модели (из data/processed/test.csv)
 FEATURES_ORDER = [
@@ -132,6 +147,7 @@ class Client(BaseModel):
 class Prediction(BaseModel):
     default: int
     probability: float
+    model_version: str
 
 
 def make_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -287,13 +303,25 @@ def check_drift(df: pd.DataFrame):
         return 1
 
 
-# Инференс на ONNX модели (INT8)
+# A/B-роутинг 50/50 по детерминированному хешу признаков:
+# один и тот же вход всегда идёт в одну версию модели
+def choose_model(features_array) -> tuple:
+    digest = hashlib.md5(features_array.tobytes()).hexdigest()
+    if int(digest, 16) % 2 == 0 and onnx_session_champion is not None:
+        return onnx_session_champion, MODEL_VERSION_CHAMPION
+    if onnx_session_challenger is not None:
+        return onnx_session_challenger, MODEL_VERSION_CHALLENGER
+    # если challenger недоступен, отдаём champion
+    return onnx_session_champion, MODEL_VERSION_CHAMPION
+
+
+# Инференс на ONNX модели с выбором версии (A/B)
 def predict_nn_inference(client: Client) -> tuple:
     """Получить предсказание от ONNX модели.
 
-    Возвращает: (default: int, probability: float)
+    Возвращает: (default: int, probability: float, model_version: str)
     """
-    if onnx_session is None:
+    if onnx_session_champion is None and onnx_session_challenger is None:
         raise RuntimeError("ONNX модель недоступна")
 
     # Переименовать PAY_0 в PAY_1 (как в обучении)
@@ -305,14 +333,17 @@ def predict_nn_inference(client: Client) -> tuple:
         [client_dict[feat] for feat in FEATURES_ORDER], dtype=np.float32
     ).reshape(1, -1)
 
+    # Выбираем версию модели по хешу признаков
+    session, model_version = choose_model(features_array)
+
     # Инференс ONNX
-    outputs = onnx_session.run(None, {"features": features_array})
+    outputs = session.run(None, {"features": features_array})
     probability = float(outputs[0][0, 0])  # shape (1, 1)
 
     # Решение по порогу 0.5
     default = 1 if probability > 0.5 else 0
 
-    return default, probability
+    return default, probability, model_version
 
 
 # Endpoint /predict
@@ -330,32 +361,38 @@ async def predict(client: Client):
         logger.exception("Ошибка при получении предсказания")
         raise HTTPException(status_code=500, detail=f"Ошибка предсказания: {exc}") from exc
     # Метрики: решение модели и распределение вероятности
-    PREDICTIONS.labels(decision="default" if pred == 1 else "non_default").inc()
-    SCORE.observe(prob)
-    return Prediction(default=pred, probability=round(prob, 4))
+    decision = "default" if pred == 1 else "non_default"
+    PREDICTIONS.labels(decision=decision, model_version=MODEL_VERSION_SKLEARN).inc()
+    SCORE.labels(model_version=MODEL_VERSION_SKLEARN).observe(prob)
+    return Prediction(
+        default=pred, probability=round(prob, 4), model_version=MODEL_VERSION_SKLEARN
+    )
 
 
-# Endpoint /predict-nn (ONNX INT8 модель)
+# Endpoint /predict-nn (ONNX нейросеть, A/B champion/challenger)
 @app.post("/predict-nn", response_model=Prediction)
 async def predict_nn(client: Client):
-    """Предсказание на основе ONNX-модели (INT8 квантованная нейросеть)."""
-    if onnx_session is None:
+    """Предсказание на основе ONNX-модели (A/B двух версий нейросети)."""
+    if onnx_session_champion is None and onnx_session_challenger is None:
         raise HTTPException(
             status_code=503,
             detail="ONNX модель недоступна",
         )
 
     try:
-        default, probability = predict_nn_inference(client)
-        logger.info("nn prediction", extra={"decision": default})
+        default, probability, model_version = predict_nn_inference(client)
+        logger.info("nn prediction", extra={"decision": default, "model_version": model_version})
     except Exception as exc:
         logger.exception("Ошибка при получении ONNX предсказания")
         raise HTTPException(status_code=500, detail=f"Ошибка ONNX инференса: {exc}") from exc
 
-    # Метрики: решение модели и распределение вероятности
-    PREDICTIONS.labels(decision="default" if default == 1 else "non_default").inc()
-    SCORE.observe(probability)
-    return Prediction(default=default, probability=round(probability, 4))
+    # Метрики: решение модели и распределение вероятности по версии
+    decision = "default" if default == 1 else "non_default"
+    PREDICTIONS.labels(decision=decision, model_version=model_version).inc()
+    SCORE.labels(model_version=model_version).observe(probability)
+    return Prediction(
+        default=default, probability=round(probability, 4), model_version=model_version
+    )
 
 
 # Endpoint /healthcheck
