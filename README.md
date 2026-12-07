@@ -117,10 +117,7 @@ credit-card-clients/
 │   │   └── check.sh                 # fmt + validate без облака
 │   └── README.md                    # Инструкция по запуску (apply на реальном облаке)
 ├── docs/                            # Документация проекта
-│   ├── STYLE.md                     # Стиль кода студента
-│   ├── PROGRESS.md                  # Чек-лист этапов проекта
-│   ├── WIKI.md                      # Справочник по заданию (разделы этапов 1-8)
-│   └── GIT-WORKFLOW.md              # Workflow разработки
+│
 ├── docker-compose.yml               # Полный стек локально (API + Frontend)
 ├── Dockerfile                       # Образ API (multi-stage: builder + dvc + runtime)
 ├── Makefile                         # Команды (25+ целей: data, train, serve, docker, k8s, tf)

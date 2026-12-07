@@ -207,7 +207,3 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
-
-docs/STYLE.md
-docs/PROGRESS.md
-docs/WIKI.mdk8s/auth
