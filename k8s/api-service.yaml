@@ -3,6 +3,9 @@ kind: Service
 metadata:
   name: credit-scoring-api
   namespace: credit-scoring
+  labels:
+    # метка на самом Service, по ней его находит ServiceMonitor
+    app: credit-scoring-api
 spec:
   # ClusterIP: доступен только внутри кластера, снаружи API не виден
   type: ClusterIP
@@ -10,5 +13,6 @@ spec:
   selector:
     app: credit-scoring-api
   ports:
-    - port: 8000
+    - name: http
+      port: 8000
       targetPort: 8000

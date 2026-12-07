@@ -949,29 +949,44 @@ make docker-clean
 
 ```mermaid
 flowchart LR
-    BB[blackbox: /healthcheck] --> P[Prometheus]
+    APP["API: /metrics (prometheus_client)"] --> P[Prometheus]
+    BB[blackbox: /healthcheck] --> P
     IN[ingress-nginx: RPS, коды, задержка] --> P
     KS[kube-state-metrics, cAdvisor, node-exporter] --> P
     P --> G[Grafana: дашборд Credit Scoring API]
     P --> AM[Alertmanager]
+    APP -->|JSON-логи stdout| PT[Promtail] --> L[Loki] --> G
 ```
 
 | Файл | Что делает |
 |---|---|
 | `monitoring/values-local.yaml` | отключает в minikube etcd, scheduler, controller-manager, kube-proxy |
+| `src/api/metrics.py` | метрики приложения: запросы, ошибки, latency, решения модели, вероятности |
+| `src/api/logging_setup.py` | JSON-логи в stdout для сбора в Loki |
+| `k8s/monitoring-servicemonitor.yaml` | ServiceMonitor: Prometheus скрейпит `/metrics/` API |
 | `k8s/monitoring-probe.yaml` | Probe: blackbox проверяет `/healthcheck` API каждые 30 с |
 | `k8s/monitoring-ingress.yaml` | Service и ServiceMonitor для метрик ingress-nginx |
-| `k8s/monitoring-alerts.yaml` | PrometheusRule: ApiDown, HighErrorRate, HighLatencyP95, ApiPodRestarting, ApiHighMemory |
-| `monitoring/dashboards/credit-scoring-api.json` | дашборд Grafana |
+| `k8s/monitoring-alerts.yaml` | PrometheusRule: ApiDown, HighErrorRate, HighLatencyP95, PredictionShift, ApiPodRestarting, ApiHighMemory |
+| `monitoring/dashboards/credit-scoring-api.json` | дашборд Grafana (инфра + панели модели) |
+| `monitoring/values-loki.yaml` | helm-values для Loki + Promtail (single-binary, filesystem) |
 | `docs/RUNBOOK.md` | что делать при каждом алерте |
 
-Что сделано: метрики инфраструктуры (ingress-nginx, kube-state-metrics, cAdvisor,
-node-exporter), blackbox-проба `/healthcheck`, 5 алертов, дашборд, runbook.
+Что сделано:
+- **Метрики приложения (5.1):** API отдаёт `/metrics` через `prometheus_client`
+  (`scoring_requests_total`, `scoring_errors_total`, `scoring_latency_seconds`,
+  `scoring_predictions_total`, `scoring_probability`). Prometheus собирает их через
+  ServiceMonitor. На дашборде есть панели модели: доля решений «дефолт» и
+  распределение вероятностей.
+- **Инфраструктура:** ingress-nginx, kube-state-metrics, cAdvisor, node-exporter,
+  blackbox-проба `/healthcheck`, 6 алертов, дашборд, runbook.
+- **Логи (5.3):** приложение пишет JSON-логи в stdout (`ts, level, logger, msg`
+  и `endpoint, latency_ms, decision` для запросов; без персональных данных клиента).
+  Promtail собирает stdout подов и шлёт в Loki, логи смотрятся в Grafana.
 
-Что осталось (шаги 5.1 и 5.3): метрики самого приложения (`/metrics` через
-`prometheus_client`), дашборд модели (распределение решений, вероятности),
-централизованные логи в Loki. Пока latency и доля ошибок считаются по ingress,
-а логи смотрятся через `kubectl logs`.
+Метрики приложения локально:
+
+    make serve
+    curl http://localhost:8000/metrics/   # строки scoring_*
 
 Установка:
 
@@ -989,11 +1004,20 @@ node-exporter), blackbox-проба `/healthcheck`, 5 алертов, дашбо
     kubectl patch deploy -n ingress-nginx ingress-nginx-controller --type=json \
       -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--enable-metrics=true"}]'
 
-    kubectl apply -f k8s/monitoring-probe.yaml -f k8s/monitoring-ingress.yaml -f k8s/monitoring-alerts.yaml
+    kubectl apply -f k8s/monitoring-probe.yaml -f k8s/monitoring-ingress.yaml \
+      -f k8s/monitoring-servicemonitor.yaml -f k8s/monitoring-alerts.yaml
 
     kubectl create configmap grafana-dashboard-credit-scoring -n monitoring \
       --from-file=monitoring/dashboards/credit-scoring-api.json
     kubectl label configmap grafana-dashboard-credit-scoring -n monitoring grafana_dashboard=1
+
+Централизованные логи (Loki + Promtail):
+
+    make loki-up
+
+    # в Grafana добавить datasource Loki с URL http://loki:3100
+    # пример запроса (LogQL):
+    #   {namespace="credit-scoring"} | json | level="ERROR"
 
 Доступ:
 

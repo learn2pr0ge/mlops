@@ -38,6 +38,17 @@ spec:
           annotations:
             summary: "p95 времени предсказания больше 0.5 с: {{ $value | printf \"%.2f\" }} с"
 
+        # метрика приложения: доля решений "дефолт" аномально выросла (норма ~22%)
+        - alert: PredictionShift
+          expr: |
+            sum(rate(scoring_predictions_total{decision="default"}[1h]))
+            / sum(rate(scoring_predictions_total[1h])) > 0.4
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Доля решений 'дефолт' больше 40% за час (норма ~22%)"
+
     - name: credit-scoring-pods
       rules:
         - alert: ApiPodRestarting

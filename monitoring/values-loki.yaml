@@ -1,0 +1,29 @@
+# helm install loki grafana/loki-stack -n monitoring -f monitoring/values-loki.yaml
+# Ставим Loki + Promtail одним чартом. Grafana берём из kube-prometheus-stack.
+loki:
+  enabled: true
+  # хранение логов в файловой системе пода, без внешнего S3 (для minikube)
+  persistence:
+    enabled: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+# Promtail собирает stdout всех подов и шлёт в Loki
+promtail:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+# свою Grafana не ставим, используем из kube-prometheus-stack
+grafana:
+  enabled: false

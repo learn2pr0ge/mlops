@@ -252,6 +252,22 @@ scan-image:
 smoke-test:
 	$(PYTHON_INTERPRETER) tests/smoke.py --url http://localhost:8000 --timeout 60
 
+## Логирование: установить Loki + Promtail в minikube (этап 5.3)
+.PHONY: loki-up
+loki-up:
+	helm repo add grafana https://grafana.github.io/helm-charts
+	helm repo update grafana
+	helm upgrade --install loki grafana/loki-stack --version 2.10.3 \
+		-n monitoring --create-namespace \
+		-f monitoring/values-loki.yaml
+	@echo "✓ Loki и Promtail установлены. Добавьте datasource Loki (http://loki:3100) в Grafana"
+
+## Логирование: удалить Loki + Promtail
+.PHONY: loki-down
+loki-down:
+	helm uninstall loki -n monitoring || true
+	@echo "✓ Loki удалён"
+
 ## Чистим скомпилированные файлы и артефакты тестов
 .PHONY: clean
 clean:

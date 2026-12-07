@@ -1,28 +1,56 @@
 import logging
 from pathlib import Path
 import pickle
-import sys
+import time
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 import numpy as np
 import onnxruntime as rt
 import pandas as pd
+from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field
 
 from src.api.detect_drift import detect_drift_chisquare, detect_drift_ks
+from src.api.logging_setup import setup_logging
+from src.api.metrics import ERRORS, LATENCY, PREDICTIONS, REQUESTS, SCORE
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    datefmt="%d-%b-%y %H:%M:%S",
-    handlers=[logging.StreamHandler(sys.stdout)],
-    force=True,
-)
+# JSON-логи в stdout (для Loki)
+setup_logging()
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+
+# Эндпоинт /metrics для Prometheus
+app.mount("/metrics", make_asgi_app())
+
+
+# Считаем метрики по каждому запросу: количество, ошибки, время ответа
+@app.middleware("http")
+async def metrics_middleware(request: Request, call_next):
+    endpoint = request.url.path
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        # сюда попадают только необработанные ошибки
+        ERRORS.labels(endpoint=endpoint).inc()
+        REQUESTS.labels(endpoint=endpoint, status=500).inc()
+        LATENCY.labels(endpoint=endpoint).observe(time.perf_counter() - start)
+        raise
+    latency = time.perf_counter() - start
+    LATENCY.labels(endpoint=endpoint).observe(latency)
+    REQUESTS.labels(endpoint=endpoint, status=response.status_code).inc()
+    if response.status_code >= 500:
+        ERRORS.labels(endpoint=endpoint).inc()
+    # лог запроса в JSON (без персональных данных клиента)
+    logger.info(
+        "request",
+        extra={"endpoint": endpoint, "latency_ms": round(latency * 1000, 2)},
+    )
+    return response
+
 
 path = Path(__file__).resolve().parent
 path = str(path)
@@ -301,6 +329,9 @@ async def predict(client: Client):
     except Exception as exc:
         logger.exception("Ошибка при получении предсказания")
         raise HTTPException(status_code=500, detail=f"Ошибка предсказания: {exc}") from exc
+    # Метрики: решение модели и распределение вероятности
+    PREDICTIONS.labels(decision="default" if pred == 1 else "non_default").inc()
+    SCORE.observe(prob)
     return Prediction(default=pred, probability=round(prob, 4))
 
 
@@ -316,11 +347,14 @@ async def predict_nn(client: Client):
 
     try:
         default, probability = predict_nn_inference(client)
-        logger.info(f"NN prediction: probability={probability:.4f}, default={default}")
+        logger.info("nn prediction", extra={"decision": default})
     except Exception as exc:
         logger.exception("Ошибка при получении ONNX предсказания")
         raise HTTPException(status_code=500, detail=f"Ошибка ONNX инференса: {exc}") from exc
 
+    # Метрики: решение модели и распределение вероятности
+    PREDICTIONS.labels(decision="default" if default == 1 else "non_default").inc()
+    SCORE.observe(probability)
     return Prediction(default=default, probability=round(probability, 4))
 
 

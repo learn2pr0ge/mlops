@@ -1,0 +1,22 @@
+"""Метрики приложения для Prometheus (этап 5.1)"""
+
+from prometheus_client import Counter, Histogram
+
+# Счётчик всех запросов по эндпоинту и коду ответа
+REQUESTS = Counter("scoring_requests_total", "Запросы к API", ["endpoint", "status"])
+
+# Счётчик ошибок по эндпоинту
+ERRORS = Counter("scoring_errors_total", "Ошибки API", ["endpoint"])
+
+# Время ответа по эндпоинту
+LATENCY = Histogram("scoring_latency_seconds", "Время ответа", ["endpoint"])
+
+# Решения модели: default / non_default
+PREDICTIONS = Counter("scoring_predictions_total", "Решения модели", ["decision"])
+
+# Распределение предсказанной вероятности дефолта (бины от 0 до 1)
+SCORE = Histogram(
+    "scoring_probability",
+    "Вероятность дефолта",
+    buckets=[i / 10 for i in range(11)],
+)

@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: credit-scoring-api
+  namespace: monitoring
+  labels:
+    # без этой метки Prometheus из kube-prometheus-stack не возьмёт ServiceMonitor
+    release: monitoring
+spec:
+  # ищем Service API в его namespace
+  namespaceSelector:
+    matchNames:
+      - credit-scoring
+  selector:
+    matchLabels:
+      app: credit-scoring-api
+  endpoints:
+    # /metrics монтируется через make_asgi_app и отвечает по пути со слэшем
+    - port: http
+      path: /metrics/
+      interval: 15s
