@@ -21,3 +21,6 @@ SCORE = Histogram(
     ["model_version"],
     buckets=[i / 10 for i in range(11)],
 )
+
+# Попадания в Redis-кеш по эндпоинту (этап 7.3)
+CACHE_HITS = Counter("scoring_cache_hits_total", "Попадания в кеш", ["endpoint"])

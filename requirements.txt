@@ -192,6 +192,7 @@ python-socketio==5.18.1
 pytokens==0.4.1
 PyYAML==6.0.3
 pyzmq==27.3.0
+redis==5.2.1
 referencing==0.37.0
 requests==2.34.2
 rich==15.0.0

@@ -1,0 +1,26 @@
+# Airflow 3 в режиме standalone для демонстрации DAG переобучения (этап 7)
+# Один контейнер (scheduler + api-server + триггер), SQLite-метабаза внутри.
+# Проектный код монтируется в /opt/project, DAG — в /opt/airflow/dags.
+services:
+  airflow:
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    image: credit-scoring-airflow:latest
+    command: standalone
+    ports:
+      - "8081:8080"
+    environment:
+      # не грузим примеры DAG, чтобы в UI был только наш
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      # фиксированный логин/пароль для входа в UI (учебный стенд)
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+      # код проекта доступен таскам как пакет src.*
+      PYTHONPATH: /opt/project
+    volumes:
+      # наш DAG
+      - ../../src/airflow/dags:/opt/airflow/dags
+      # весь проект (src, data, models, dvc.yaml) для запуска скриптов из тасков
+      - ../../:/opt/project
+    working_dir: /opt/project

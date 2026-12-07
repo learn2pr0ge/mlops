@@ -1,0 +1,12 @@
+# Образ Airflow со вшитыми зависимостями тасков переобучения (этап 7)
+# Отдельный образ, чтобы standalone-контейнер стартовал сразу, без доустановки
+# torch/onnx на каждом запуске.
+FROM apache/airflow:3.0.3-python3.12
+
+# Ставим зависимости от пользователя airflow (root в этом образе запрещён)
+USER airflow
+COPY requirements-trainer.txt /tmp/requirements-trainer.txt
+# Torch берём CPU-сборкой из отдельного индекса — меньше образ, GPU в DAG не нужен
+RUN pip install --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    -r /tmp/requirements-trainer.txt

@@ -25,6 +25,9 @@ path = Path(__file__).resolve().parent
 path = str(path)
 path = path[:-10]
 
+# Папка для весов и scaler: по умолчанию models/, для кандидата — через MODEL_OUT_DIR
+MODEL_OUT_DIR = os.environ.get("MODEL_OUT_DIR", "models")
+
 
 # Загрузка данных (23 признака + target, без фичеринга)
 def load_data() -> pd.DataFrame:
@@ -137,9 +140,11 @@ def eval_model(model, X_test, y_test):
 
 # Сохраняем веса сети (state_dict) и scaler рядом
 def save_model(model, scaler):
-    torch.save(model.state_dict(), f"{path}models/model.pt")
-    joblib.dump(scaler, f"{path}models/scaler.pkl")
-    print("Модель сохранена в models/model.pt, scaler в models/scaler.pkl")
+    out_dir = Path(f"{path}{MODEL_OUT_DIR}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), str(out_dir / "model.pt"))
+    joblib.dump(scaler, str(out_dir / "scaler.pkl"))
+    print(f"Модель сохранена в {MODEL_OUT_DIR}/model.pt, scaler в {MODEL_OUT_DIR}/scaler.pkl")
 
 
 def main():

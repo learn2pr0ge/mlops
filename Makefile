@@ -45,6 +45,11 @@ validate-onnx:
 quantize:
 	$(PYTHON_INTERPRETER) -m src.models.quantize_model
 
+## Автотест модели-кандидата перед деплоем (этап 7.3)
+.PHONY: validate-candidate
+validate-candidate:
+	$(PYTHON_INTERPRETER) -m src.models.validate_candidate
+
 ## Сравнение оригинальной и квантованной моделей (размер, latency, ROC-AUC)
 .PHONY: compare-quantization
 compare-quantization:
@@ -136,13 +141,13 @@ docker-build-frontend:
 ## Собрать оба образа (API + Frontend)
 .PHONY: docker-build-all
 docker-build-all: docker-build docker-build-frontend
-	@echo "✓ Оба образа собраны: credit-scoring API и credit-scoring-frontend"
+	@echo "OK: Оба образа собраны: credit-scoring API и credit-scoring-frontend"
 
 ## Docker Compose: запустить полный стек (API + Frontend)
 .PHONY: docker-compose-up
 docker-compose-up:
 	docker-compose up -d
-	@echo "✓ Стек поднялся:"
+	@echo "OK: Стек поднялся:"
 	@echo "  API на http://localhost:8000"
 	@echo "  Frontend на http://localhost:8080"
 	@echo ""
@@ -152,7 +157,7 @@ docker-compose-up:
 .PHONY: docker-compose-down
 docker-compose-down:
 	docker-compose down
-	@echo "✓ Стек остановлен"
+	@echo "OK: Стек остановлен"
 
 ## Docker Compose: логи API
 .PHONY: docker-compose-logs-api
@@ -173,14 +178,14 @@ docker-compose-logs:
 .PHONY: kind-up
 kind-up:
 	kind create cluster --config kind-config.yaml --name local || echo "Кластер local уже существует"
-	@echo "✓ Kind-кластер создан (local)"
+	@echo "OK: Kind-кластер создан (local)"
 	@echo "Проверить: kubectl get nodes"
 
 ## Kind: удалить локальный Kubernetes кластер
 .PHONY: kind-down
 kind-down:
 	kind delete cluster --name local || echo "Кластер local не найден"
-	@echo "✓ Kind-кластер удалён"
+	@echo "OK: Kind-кластер удалён"
 
 ## Kind: информация о кластере
 .PHONY: kind-status
@@ -194,18 +199,18 @@ kind-status:
 ## Kubernetes: деплой приложения в текущий кластер
 .PHONY: k8s-deploy
 k8s-deploy: docker-build
-	@echo "🚀 Деплой API в kind-кластер..."
-	kind load docker-image $(DOCKER_IMAGE):latest --name local || echo "⚠️  kind load failed, будет использована образ из реестра"
+	@echo "Деплой API в kind-кластер..."
+	kind load docker-image $(DOCKER_IMAGE):latest --name local || echo "Внимание: kind load failed, будет использована образ из реестра"
 	kubectl create namespace credit-scoring --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -f k8s/namespace.yaml
 	kubectl apply -f k8s/api-configmap.yaml
 	kubectl apply -f k8s/api-deployment.yaml
 	kubectl apply -f k8s/api-service.yaml
 	kubectl set image deployment/credit-scoring-api credit-scoring-api=$(DOCKER_IMAGE):latest -n credit-scoring || true
-	@echo "✓ Манифесты применены"
+	@echo "OK: Манифесты применены"
 	@echo "Ожидание готовности подов..."
 	kubectl wait --for=condition=ready pod -l app=credit-scoring-api -n credit-scoring --timeout=120s || true
-	@echo "✓ API готов"
+	@echo "OK: API готов"
 	@echo ""
 	@echo "Порт-форвард: kubectl port-forward -n credit-scoring svc/credit-scoring-api 8000:8000"
 	@echo "Проверить: curl http://localhost:8000/health"
@@ -233,19 +238,19 @@ docker-local: docker-build docker-build-frontend
 	docker network create csm-net 2>/dev/null || true
 	docker run -d --name credit-scoring-api --network csm-net $(DOCKER_IMAGE) || true
 	docker run -d --name csm-frontend --network csm-net -p 8080:80 credit-scoring-frontend:latest || true
-	@echo "✓ API запущен на http://localhost:8000 (внутренняя сеть)"
-	@echo "✓ Frontend на http://localhost:8080"
+	@echo "OK: API запущен на http://localhost:8000 (внутренняя сеть)"
+	@echo "OK: Frontend на http://localhost:8080"
 	@echo ""
 	@echo "Остановить: docker stop credit-scoring-api csm-frontend && docker network rm csm-net"
 
 ## Скан кода на уязвимости (bandit, pip-audit, checkov)
 .PHONY: security
 security:
-	@echo "🔍 Запускаем security скан..."
-	bandit -r src -ll -f json -o /tmp/bandit-report.json || echo "⚠️  Bandit нашёл потенциальные проблемы"
-	pip-audit -r requirements-api.txt --desc || echo "⚠️  pip-audit нашёл уязвимости"
-	checkov -d . --quiet --framework dockerfile,yaml || echo "⚠️  Checkov нашёл проблемы IaC"
-	@echo "✓ Security скан завершён"
+	@echo "Запускаем security скан..."
+	bandit -r src -ll -f json -o /tmp/bandit-report.json || echo "Внимание: Bandit нашёл потенциальные проблемы"
+	pip-audit -r requirements-api.txt --desc || echo "Внимание: pip-audit нашёл уязвимости"
+	checkov -d . --quiet --framework dockerfile,yaml || echo "Внимание: Checkov нашёл проблемы IaC"
+	@echo "OK: Security скан завершён"
 
 ## Скан кода через черный список (shortcut для 'security')
 .PHONY: scan-code
@@ -258,9 +263,9 @@ scan-image:
 		echo "Использование: make scan-image IMAGE=credit-scoring:latest"; \
 		exit 1; \
 	fi
-	@echo "🔍 Скан образа $(IMAGE) через Trivy..."
-	trivy image $(IMAGE) --severity CRITICAL,HIGH || echo "⚠️  Trivy нашёл уязвимости"
-	@echo "✓ Скан образа завершён"
+	@echo "Скан образа $(IMAGE) через Trivy..."
+	trivy image $(IMAGE) --severity CRITICAL,HIGH || echo "Внимание: Trivy нашёл уязвимости"
+	@echo "OK: Скан образа завершён"
 
 ## Запуск smoke-тестов (требует работающего API на localhost:8000)
 .PHONY: smoke-test
@@ -275,13 +280,31 @@ loki-up:
 	helm upgrade --install loki grafana/loki-stack --version 2.10.3 \
 		-n monitoring --create-namespace \
 		-f monitoring/values-loki.yaml
-	@echo "✓ Loki и Promtail установлены. Добавьте datasource Loki (http://loki:3100) в Grafana"
+	@echo "OK: Loki и Promtail установлены. Добавьте datasource Loki (http://loki:3100) в Grafana"
 
 ## Логирование: удалить Loki + Promtail
 .PHONY: loki-down
 loki-down:
 	helm uninstall loki -n monitoring || true
-	@echo "✓ Loki удалён"
+	@echo "OK: Loki удалён"
+
+## Airflow: поднять standalone-стенд с DAG переобучения (этап 7)
+.PHONY: airflow-up
+airflow-up:
+	docker compose -f deployment/airflow/docker-compose.yml up -d --build
+	@echo "OK: Airflow поднимается на http://localhost:8081 (логин admin, пароль в логах)"
+	@echo "DAG: credit_scoring_retraining"
+
+## Airflow: остановить стенд
+.PHONY: airflow-down
+airflow-down:
+	docker compose -f deployment/airflow/docker-compose.yml down
+	@echo "OK: Airflow остановлен"
+
+## Airflow: логи стенда
+.PHONY: airflow-logs
+airflow-logs:
+	docker compose -f deployment/airflow/docker-compose.yml logs -f
 
 ## Чистим скомпилированные файлы и артефакты тестов
 .PHONY: clean
@@ -296,6 +319,6 @@ docker-clean:
 	docker-compose down
 	docker rmi $(DOCKER_IMAGE) credit-scoring-frontend:latest 2>/dev/null || true
 	docker network rm csm-net 2>/dev/null || true
-	@echo "✓ Docker очищен"
+	@echo "OK: Docker очищен"
 
 

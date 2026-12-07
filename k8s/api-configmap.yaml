@@ -6,3 +6,5 @@ metadata:
 data:
   UVICORN_LOG_LEVEL: "warning"
   UVICORN_WORKERS: "1"
+  # адрес Redis для кеша предсказаний (этап 7.3)
+  REDIS_URL: "redis://redis:6379/0"

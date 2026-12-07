@@ -12,9 +12,10 @@ import pandas as pd
 from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field
 
+from src.api import cache
 from src.api.detect_drift import detect_drift_chisquare, detect_drift_ks
 from src.api.logging_setup import setup_logging
-from src.api.metrics import ERRORS, LATENCY, PREDICTIONS, REQUESTS, SCORE
+from src.api.metrics import CACHE_HITS, ERRORS, LATENCY, PREDICTIONS, REQUESTS, SCORE
 
 # JSON-логи в stdout (для Loki)
 setup_logging()
@@ -349,6 +350,12 @@ def predict_nn_inference(client: Client) -> tuple:
 # Endpoint /predict
 @app.post("/predict", response_model=Prediction)
 async def predict(client: Client):
+    # Кеш по входу клиента (sklearn-модель всегда одной версии)
+    cache_key = cache.make_key("predict", MODEL_VERSION_SKLEARN, client.model_dump())
+    cached = cache.get(cache_key)
+    if cached is not None:
+        CACHE_HITS.labels(endpoint="/predict").inc()
+        return Prediction(**cached)
     try:
         X = prepare_features(client)
         pred = int(model.predict(X)[0])
@@ -364,9 +371,11 @@ async def predict(client: Client):
     decision = "default" if pred == 1 else "non_default"
     PREDICTIONS.labels(decision=decision, model_version=MODEL_VERSION_SKLEARN).inc()
     SCORE.labels(model_version=MODEL_VERSION_SKLEARN).observe(prob)
-    return Prediction(
+    result = Prediction(
         default=pred, probability=round(prob, 4), model_version=MODEL_VERSION_SKLEARN
     )
+    cache.set(cache_key, result.model_dump())
+    return result
 
 
 # Endpoint /predict-nn (ONNX нейросеть, A/B champion/challenger)
@@ -379,6 +388,13 @@ async def predict_nn(client: Client):
             detail="ONNX модель недоступна",
         )
 
+    # Кеш по входу: A/B-роутинг детерминирован, один вход -> одна версия
+    cache_key = cache.make_key("predict-nn", "ab", client.model_dump())
+    cached = cache.get(cache_key)
+    if cached is not None:
+        CACHE_HITS.labels(endpoint="/predict-nn").inc()
+        return Prediction(**cached)
+
     try:
         default, probability, model_version = predict_nn_inference(client)
         logger.info("nn prediction", extra={"decision": default, "model_version": model_version})
@@ -390,9 +406,11 @@ async def predict_nn(client: Client):
     decision = "default" if default == 1 else "non_default"
     PREDICTIONS.labels(decision=decision, model_version=model_version).inc()
     SCORE.labels(model_version=model_version).observe(probability)
-    return Prediction(
+    result = Prediction(
         default=default, probability=round(probability, 4), model_version=model_version
     )
+    cache.set(cache_key, result.model_dump())
+    return result
 
 
 # Endpoint /healthcheck

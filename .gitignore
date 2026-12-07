@@ -7,6 +7,8 @@ roc_curve.png
 # DVC - Processed data and models (tracked by DVC, not git)
 /data/processed/*
 !/data/processed/*.dvc
+# модель-кандидат из переобучения Airflow (этап 7), в git не храним
+/models/candidate/
 /data/expectations/credit-scoring-model-featured.csv
 /src/catboost_info
 # Mac OS-specific storage files
@@ -16,6 +18,8 @@ AGENTS.md
 /docs/*
 # runbook по алертам версионируем
 !/docs/RUNBOOK.md
+# архитектурную документацию версионируем
+!/docs/ARCHITECTURE.md
 # vim
 *.swp
 *.swo

@@ -16,12 +16,25 @@ services:
       - "8000:8000"
     environment:
       - PYTHONUNBUFFERED=1
+      # адрес Redis для кеша предсказаний (этап 7.3)
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
+    networks:
+      - csm-network
+
+  # Redis - кеш предсказаний (этап 7.3)
+  redis:
+    image: redis:7-alpine
+    container_name: csm-redis
+    ports:
+      - "6379:6379"
     networks:
       - csm-network
 
