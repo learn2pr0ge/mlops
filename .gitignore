@@ -13,7 +13,9 @@ roc_curve.png
 .DS_Store
 AGENTS.md
 /docs/WIKI.md
-/docs/
+/docs/*
+# runbook по алертам версионируем
+!/docs/RUNBOOK.md
 # vim
 *.swp
 *.swo

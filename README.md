@@ -15,8 +15,8 @@
 | 1 | Подготовка модели (NN, ONNX, квантование, бенчмарки) | 5 | готово |
 | 2 | Terraform на бумаге (Yandex Cloud) | 7 | готово |
 | 3 | Контейнеризация и Kubernetes | 8 | готово |
-| 4 | CI/CD | 5 | **готово** ✅ |
-| 5 | Мониторинг | 8 | запланировано |
+| 4 | CI/CD | 5 | готово |
+| 5 | Мониторинг | 8 | частично |
 | 6 | Дрифт и версии моделей | 7 | запланировано |
 | 7 | Переобучение (Airflow) | 5 | запланировано |
 | 8 | Документация | 5 | в работе |
@@ -741,8 +741,8 @@ kubectl get pods -n credit-scoring --watch
    - Валидация структуры ответа
 
 **Результат:** 
-- ✅ Если smoke-тесты пройдены → green build, образ пушен в GHCR
-- ❌ Если ошибка → красный статус, выводятся логи подов для диагностики
+- Если smoke-тесты пройдены — green build, образ пушен в GHCR
+- Если ошибка — красный статус, выводятся логи подов для диагностики
 
 **Кон fig-файл `kind-config.yaml`:**
 
@@ -847,10 +847,16 @@ python tests/smoke.py --url http://localhost:8000 --timeout 60
 Успешный запуск smoke-теста:
 
 ```
-✓ API здоров: http://localhost:8000/health
-✓ /health эндпоинт работает
-✓ /predict работает: default=0, probability=0.3086
-✅ Все smoke-тесты пройдены!
+1. Ожидание доступности API...
+API доступен (ждали 2с): http://localhost:8000/healthcheck
+
+2. Проверка /healthcheck эндпоинта...
+OK: /healthcheck эндпоинт работает
+
+3. Проверка /predict эндпоинта...
+OK: /predict работает (решение=норма, вероятность=0.3086)
+
+Успех: все smoke-тесты пройдены
 ```
 
 ### 4.6 Canary Deployment
@@ -864,11 +870,11 @@ Stage 2: 50% трафика на v2 (5 минут мониторинг)
    ↓
 Stage 3: 100% трафика на v2 (2 минуты финальный мониторинг)
    ↓
-✅ Успешно продвинули v2 в production
+Успешно продвинули v2 в production
 
 ИЛИ при провале на любой стадии:
    ↓
-⚠️ Откатываемся: вес canary → 0 (rollback)
+Откатываемся: вес canary → 0 (rollback)
 ```
 
 **Запуск:**
@@ -887,14 +893,14 @@ git push origin v1.0.1
 
 GitHub Actions показывает статус каждого job'а:
 
-✅ **Успешный прогон:**
+**Успешный прогон:**
 - `code-quality`: flake8, black, isort проходят
 - `data-validation`: Great Expectations валидирует данные
 - `security`: bandit, pip-audit, checkov без критических ошибок
 - `model-build`: NN, ONNX, квантование завершены
 - `test`: pytest проходит с coverage
 - `build-docker`: Docker образ собран и пушен в GHCR
-- `deploy-integration`: kind-кластер создан, smoke-тесты в Kubernetes пройдены ✨ (новое в этапе 4.3)
+- `deploy-integration`: kind-кластер создан, smoke-тесты в Kubernetes пройдены
 - `deploy-staging` (ручной): kind кластер для staging, развёртывание и smoke-тест
 - `canary-release` (на релизе): 3 стадии Canary успешны, model в production
 
@@ -939,6 +945,63 @@ make docker-compose-down
 make docker-clean
 ```
 
+## Мониторинг
+
+```mermaid
+flowchart LR
+    BB[blackbox: /healthcheck] --> P[Prometheus]
+    IN[ingress-nginx: RPS, коды, задержка] --> P
+    KS[kube-state-metrics, cAdvisor, node-exporter] --> P
+    P --> G[Grafana: дашборд Credit Scoring API]
+    P --> AM[Alertmanager]
+```
+
+| Файл | Что делает |
+|---|---|
+| `monitoring/values-local.yaml` | отключает в minikube etcd, scheduler, controller-manager, kube-proxy |
+| `k8s/monitoring-probe.yaml` | Probe: blackbox проверяет `/healthcheck` API каждые 30 с |
+| `k8s/monitoring-ingress.yaml` | Service и ServiceMonitor для метрик ingress-nginx |
+| `k8s/monitoring-alerts.yaml` | PrometheusRule: ApiDown, HighErrorRate, HighLatencyP95, ApiPodRestarting, ApiHighMemory |
+| `monitoring/dashboards/credit-scoring-api.json` | дашборд Grafana |
+| `docs/RUNBOOK.md` | что делать при каждом алерте |
+
+Что сделано: метрики инфраструктуры (ingress-nginx, kube-state-metrics, cAdvisor,
+node-exporter), blackbox-проба `/healthcheck`, 5 алертов, дашборд, runbook.
+
+Что осталось (шаги 5.1 и 5.3): метрики самого приложения (`/metrics` через
+`prometheus_client`), дашборд модели (распределение решений, вероятности),
+централизованные логи в Loki. Пока latency и доля ошибок считаются по ingress,
+а логи смотрятся через `kubectl logs`.
+
+Установка:
+
+    helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+    helm repo update
+
+    helm install monitoring prometheus-community/kube-prometheus-stack --version 94.5.0 \
+      -n monitoring --create-namespace \
+      -f monitoring/values-local.yaml \
+      --set grafana.adminPassword=<пароль>
+
+    helm install blackbox prometheus-community/prometheus-blackbox-exporter --version 12.1.0 -n monitoring
+
+    # в аддоне minikube метрики ingress-nginx выключены по умолчанию
+    kubectl patch deploy -n ingress-nginx ingress-nginx-controller --type=json \
+      -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--enable-metrics=true"}]'
+
+    kubectl apply -f k8s/monitoring-probe.yaml -f k8s/monitoring-ingress.yaml -f k8s/monitoring-alerts.yaml
+
+    kubectl create configmap grafana-dashboard-credit-scoring -n monitoring \
+      --from-file=monitoring/dashboards/credit-scoring-api.json
+    kubectl label configmap grafana-dashboard-credit-scoring -n monitoring grafana_dashboard=1
+
+Доступ:
+
+    kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
+    kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090
+    kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-alertmanager 9093:9093
+
+Ресурсы: под API потребляет около 143 МБ памяти, поэтому `requests: 256Mi`, `limits: 512Mi`.
 
 ## API (FastAPI)
 

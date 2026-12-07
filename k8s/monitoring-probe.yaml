@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: credit-scoring-api-health
+  namespace: monitoring
+  labels:
+    # без этой метки Prometheus из kube-prometheus-stack не увидит Probe
+    release: monitoring
+spec:
+  jobName: credit-scoring-api-health
+  interval: 30s
+  module: http_2xx
+  # кто выполняет проверку: сервис blackbox exporter
+  prober:
+    url: blackbox-prometheus-blackbox-exporter.monitoring.svc:9115
+  # что проверяем: /healthcheck через Service API
+  targets:
+    staticConfig:
+      static:
+        - http://credit-scoring-api.credit-scoring.svc:8000/healthcheck

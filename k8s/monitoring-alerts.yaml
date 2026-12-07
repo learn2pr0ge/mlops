@@ -1,0 +1,59 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: credit-scoring-alerts
+  namespace: monitoring
+  labels:
+    # без этой метки Prometheus из kube-prometheus-stack не возьмет правила
+    release: monitoring
+spec:
+  groups:
+    - name: credit-scoring-api
+      rules:
+        # как probe_down из лекции, только для нашего /healthcheck
+        - alert: ApiDown
+          expr: probe_success{job="credit-scoring-api-health"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "API не отвечает на /healthcheck больше 1 минуты"
+
+        - alert: HighErrorRate
+          expr: |
+            sum(rate(nginx_ingress_controller_requests{ingress="credit-scoring", status=~"5.."}[5m]))
+            / sum(rate(nginx_ingress_controller_requests{ingress="credit-scoring"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Больше 5% ответов с ошибкой 5xx"
+
+        - alert: HighLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(nginx_ingress_controller_request_duration_seconds_bucket{ingress="credit-scoring", method="POST"}[5m]))) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 времени предсказания больше 0.5 с: {{ $value | printf \"%.2f\" }} с"
+
+    - name: credit-scoring-pods
+      rules:
+        - alert: ApiPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="credit-scoring"}[15m]) > 3
+          labels:
+            severity: critical
+          annotations:
+            summary: "Под {{ $labels.pod }} перезапускался больше 3 раз за 15 минут"
+
+        # как hardware_memory из лекции, только относительно limits пода
+        - alert: ApiHighMemory
+          expr: |
+            sum by (pod) (container_memory_working_set_bytes{namespace="credit-scoring", container="api"})
+            / sum by (pod) (kube_pod_container_resource_limits{namespace="credit-scoring", container="api", resource="memory"}) > 0.85
+          for: 3m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Под {{ $labels.pod }} использует больше 85% лимита памяти"

@@ -1,0 +1,22 @@
+# helm install monitoring prometheus-community/kube-prometheus-stack -f values.yaml
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    # искать ServiceMonitor во всех namespace, а не только с меткой release
+    serviceMonitorSelectorNilUsesHelmValues: false
+
+alertmanager:
+  enabled: true
+
+grafana:
+  enabled: true
+
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
