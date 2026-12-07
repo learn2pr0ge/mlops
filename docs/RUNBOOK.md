@@ -4,8 +4,10 @@
 По разделу на каждый алерт: симптом, влияние, диагностика, действия, эскалация.
 
 Все команды — для minikube. Приложение живёт в namespace `credit-scoring`,
-Deployment называется `credit-scoring-api`. Логи смотрим через `kubectl logs`
-(централизованный сбор в Loki ещё не сделан, это шаг 5.3).
+Deployment называется `credit-scoring-api`. Логи собираются централизованно в
+Loki (Promtail со всех подов) и смотрятся в Grafana через LogQL, например
+`{namespace="credit-scoring"} | json | level="ERROR"`. Для быстрой локальной
+проверки на одном поде по-прежнему удобен `kubectl logs`.
 
 Куда смотреть метрики и алерты:
 
@@ -27,6 +29,10 @@ blackbox не получает 2xx от `/healthcheck`.
     kubectl get pods -n credit-scoring
     kubectl describe pod -n credit-scoring <pod>
     kubectl logs -n credit-scoring deploy/credit-scoring-api --tail=100
+
+Логи за всё приложение в Grafana (Loki):
+
+    {namespace="credit-scoring"} | json
 
 Действия:
 
@@ -51,6 +57,10 @@ blackbox не получает 2xx от `/healthcheck`.
 
     kubectl logs -n credit-scoring deploy/credit-scoring-api --tail=200 | grep -i error
     kubectl rollout history deploy/credit-scoring-api -n credit-scoring
+
+Те же ошибки в Grafana (Loki) по всем подам:
+
+    {namespace="credit-scoring"} | json | level="ERROR"
 
 Действия:
 

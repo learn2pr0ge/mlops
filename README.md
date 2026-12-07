@@ -16,7 +16,7 @@
 | 2 | Terraform на бумаге (Yandex Cloud) | 7 | готово |
 | 3 | Контейнеризация и Kubernetes | 8 | готово |
 | 4 | CI/CD | 5 | готово |
-| 5 | Мониторинг | 8 | частично |
+| 5 | Мониторинг | 8 | готово |
 | 6 | Дрифт и версии моделей | 7 | запланировано |
 | 7 | Переобучение (Airflow) | 5 | запланировано |
 | 8 | Документация | 5 | в работе |
@@ -1021,6 +1021,38 @@ flowchart LR
     kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
     kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090
     kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-alertmanager 9093:9093
+
+### Проверка алерта (тест)
+
+Чтобы убедиться, что алерты реально срабатывают, роняем API (убираем все поды)
+и ждём, пока blackbox перестанет получать 2xx от `/healthcheck`. Алерт `ApiDown`
+проходит `pending` (`for: 1m`) и переходит в `firing`.
+
+    # роняем API
+    kubectl scale deploy/credit-scoring-api -n credit-scoring --replicas=0
+
+    # через ~1.5 минуты смотрим состояние алерта в Prometheus
+    curl -s 'http://localhost:9090/api/v1/query?query=ALERTS{alertname="ApiDown"}'
+
+    # и активные алерты в Alertmanager
+    curl -s 'http://localhost:9093/api/v2/alerts?active=true&filter=alertname="ApiDown"'
+
+    # возвращаем API в норму
+    kubectl scale deploy/credit-scoring-api -n credit-scoring --replicas=2
+
+Реальный прогон (minikube): `probe_success` упал в 0, алерт прошёл
+`inactive → pending → firing`. Вывод Alertmanager в состоянии `firing`:
+
+    alertname : ApiDown
+    severity  : critical
+    job       : credit-scoring-api-health
+    state     : active
+    summary   : API не отвечает на /healthcheck больше 1 минуты
+    startsAt  : 2026-12-07T13:12:09.443Z
+
+После восстановления подов (`--replicas=2`) `probe_success` вернулся в 1,
+алерт разрешился сам (`resolved`), в Prometheus — `inactive`, в Alertmanager —
+активных `ApiDown` нет.
 
 Ресурсы: под API потребляет около 143 МБ памяти, поэтому `requests: 256Mi`, `limits: 512Mi`.
 
