@@ -358,7 +358,7 @@ minikube addons enable metrics-server
 
 # 2. образы в кластер
 make docker-build && make docker-build-frontend
-minikube image load credit-scoring-api:latest
+minikube image load credit-scoring:latest
 minikube image load credit-scoring-frontend:latest
 
 # 3. basic-auth secret (логин admin, пароль задаёте сами)

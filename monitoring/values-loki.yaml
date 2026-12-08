@@ -2,6 +2,7 @@
 # Ставим Loki + Promtail одним чартом. Grafana берём из kube-prometheus-stack.
 loki:
   enabled: true
+  isDefault: false
   # хранение логов в файловой системе пода, без внешнего S3 (для minikube)
   persistence:
     enabled: false
