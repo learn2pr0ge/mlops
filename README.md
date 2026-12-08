@@ -1,4 +1,4 @@
-# Система кредитного скоринга — промышленное развёртывание (MLOps)
+# Система кредитного скоринга - промышленное развёртывание (MLOps)
 
 Итоговый проект трека «Автоматизация процессов доставки и развёртывания ML-моделей».
 Модель предсказывает дефолт клиента (вернёт кредит или нет) по датасету UCI Credit Card
@@ -6,12 +6,12 @@
 систему с полным MLOps-циклом:
 
 ```
-нейросеть → ONNX и квантование → Terraform → Docker/Kubernetes → CI/CD →
-мониторинг → дрифт и версии моделей → автопереобучение (Airflow)
+нейросеть -- ONNX и квантование -- Terraform -- Docker/Kubernetes -- CI/CD --
+мониторинг -- дрифт и версии моделей -- автопереобучение (Airflow)
 ```
 
-Схема архитектуры и обоснование решений — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-реакция на алерты — в [docs/RUNBOOK.md](docs/RUNBOOK.md), бенчмарки — в [BENCHMARK.md](BENCHMARK.md).
+Схема архитектуры и обоснование решений - в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+реакция на алерты - в [docs/RUNBOOK.md](docs/RUNBOOK.md), бенчмарки - в [BENCHMARK.md](BENCHMARK.md).
 
 ## Содержание
 
@@ -96,7 +96,7 @@ credit-card-clients/
 ├── docker-compose.yml               # локальный стек: API + Redis + Frontend
 ├── dvc.yaml                         # DVC pipeline (prepare, train, train_nn, export_onnx, validate_onnx, quantize)
 ├── Makefile                         # команды проекта
-├── BENCHMARK.md                     # отчёт этапа 1.5 (latency, throughput, --cpus)
+├── BENCHMARK.md                     # отчёт этапа 1 (latency, throughput, --cpus)
 └── requirements*.txt                # зависимости (полные + урезанные для CI)
 ```
 
@@ -110,23 +110,53 @@ credit-card-clients/
 
 ```bash
 git clone https://github.com/learn2pr0ge/mlops
-cd credit-card-clients
+cd mlops
 chmod +x start.sh
 ./start.sh
 # API на http://localhost (порт 80 проброшен на 8000 контейнера)
+
+
 ```
+
+Пример запроса:
+
+```
+curl -X POST http://localhost:80/predict-nn -H "Content-Type: application/json" -d '{ 
+  "LIMIT_BAL": 200000.0, "SEX": 2, "EDUCATION": 2, "MARRIAGE": 1, "AGE": 35,
+  "PAY_0": 0, "PAY_2": 0, "PAY_3": 0, "PAY_4": 0, "PAY_5": 0, "PAY_6": 0,
+  "BILL_AMT1": 15000.0, "BILL_AMT2": 12000.0, "BILL_AMT3": 10000.0,
+  "BILL_AMT4": 8000.0, "BILL_AMT5": 6000.0, "BILL_AMT6": 4000.0,
+  "PAY_AMT1": 2000.0, "PAY_AMT2": 1500.0, "PAY_AMT3": 1000.0,
+  "PAY_AMT4": 800.0, "PAY_AMT5": 600.0, "PAY_AMT6": 500.0
+}'
+ 
+```
+
 
 ### B. Локально в venv
 
 ```bash
 git clone https://github.com/learn2pr0ge/mlops
-cd credit-card-clients
+cd mlops
 python -m venv csm_venv
 source csm_venv/bin/activate
 pip install -r requirements.txt
 
 make prepare                 # make_dataset -> build_features -> validation -> train
 make serve                   # API на http://localhost:8000 (Swagger: /docs)
+```
+
+Пример запроса:
+
+```
+curl -X POST http://localhost:8000/predict-nn -H "Content-Type: application/json" -d '{ 
+  "LIMIT_BAL": 200000.0, "SEX": 2, "EDUCATION": 2, "MARRIAGE": 1, "AGE": 35,
+  "PAY_0": 0, "PAY_2": 0, "PAY_3": 0, "PAY_4": 0, "PAY_5": 0, "PAY_6": 0,
+  "BILL_AMT1": 15000.0, "BILL_AMT2": 12000.0, "BILL_AMT3": 10000.0,
+  "BILL_AMT4": 8000.0, "BILL_AMT5": 6000.0, "BILL_AMT6": 4000.0,
+  "PAY_AMT1": 2000.0, "PAY_AMT2": 1500.0, "PAY_AMT3": 1000.0,
+  "PAY_AMT4": 800.0, "PAY_AMT5": 600.0, "PAY_AMT6": 500.0
+}'
 ```
 
 ### C. Локальный стек в Docker (API + Redis + Frontend)
@@ -160,21 +190,19 @@ latency/throughput на разных конфигурациях CPU.
 
 ### 1.1 Нейросеть
 
-`src/models/nn.py` — MLP 23→64→32→16→1 (Linear + BatchNorm + ReLU + Dropout 0.3 в каждом
+`src/models/nn.py` — MLP 23-64-32-16-1 (Linear + BatchNorm + ReLU + Dropout 0.3 в каждом
 блоке). Учится на сырых 23 признаках из `data/raw/credit-scoring-model-cleaned.csv`
 (без фичеринга), лосс `BCEWithLogitsLoss(pos_weight)` учитывает дисбаланс классов.
 Разбивка train/test (test_size=0.2, stratify), `StandardScaler` обучается только на train.
-Метрики логируются в MLflow (эксперимент `credit-scoring-nn`), веса — в `models/model.pt`,
-scaler — в `models/scaler.pkl` (оба под DVC).
+Метрики логируются в MLflow (эксперимент `credit-scoring-nn`), веса в `models/model.pt`,
+scaler в `models/scaler.pkl` (оба под DVC).
 
-Обучение NN недетерминировано (специально не фиксируем seed), поэтому точные числа метрик
-слегка плавают от запуска к запуску; порядок ROC-AUC ~0.77 стабилен.
 
 ### 1.2 Экспорт в ONNX
 
 `src/models/onnx_conversion.py`: обёртка `ExportWrapper` вшивает нормализацию
 `(x - mean) / scale` и `sigmoid` прямо в граф, поэтому ONNX-модель принимает **сырые
-23 признака** и сразу отдаёт вероятность — scaler не нужно тащить отдельно в API.
+23 признака** и сразу отдаёт вероятность scaler не нужно тащить отдельно в API.
 Экспорт с динамическим батчем (`dynamic_axes` по оси 0), `opset_version=17`, проверка
 через `onnx.checker.check_model`.
 
@@ -187,14 +215,14 @@ scaler — в `models/scaler.pkl` (оба под DVC).
 
 ### 1.4 Квантование INT8
 
-`src/models/quantize_model.py` — `quantize_dynamic(QInt8)` в `models/model_quantized.onnx`.
-Сравнение FP32 vs INT8 (размер/latency/ROC-AUC/совпадение решений) — в
+`src/models/quantize_model.py` - `quantize_dynamic(QInt8)` в `models/model_quantized.onnx`.
+Сравнение FP32 vs INT8 (размер/latency/ROC-AUC/совпадение решений) - в
 `src/models/compare_quantization.py`. Размер сжимается на ~34.8% при потере ROC-AUC ~0.005.
 
 ### 1.5 Бенчмарк и нагрузочный тест
 
-`src/models/benchmark.py` — замер latency/throughput для батчей; `src/api/locust_load_test.py`
-+ `src/api/run_cpu_benchmark.sh` — Locust против API в Docker с лимитами `--cpus 1/2/4`.
+`src/models/benchmark.py` - замер latency/throughput для батчей; `src/api/locust_load_test.py`
++ `src/api/run_cpu_benchmark.sh` - Locust против API в Docker с лимитами `--cpus 1/2/4`.
 
 Реальные замеры в Docker (100 пользователей, 60 сек на конфигурацию):
 
@@ -206,7 +234,7 @@ scaler — в `models/scaler.pkl` (оба под DVC).
 
 RPS не растёт с числом ядер: uvicorn работает с одним воркером, лишние ядра не используются.
 Вывод — масштабируемся горизонтально репликами и HPA по CPU (этап 3.4), а не ядрами одному
-поду; GPU для MLP на 23 признака не нужен (узкое место — обработка HTTP, а не вычисления).
+поду; GPU для MLP на 23 признака не нужен (узкое место - обработка HTTP, а не вычисления).
 Отдельный микробенч чистого инференса (`make benchmark`) носит ориентировочный характер —
 полные цифры и методика в `BENCHMARK.md`.
 
@@ -271,9 +299,9 @@ make tf-check          # terraform fmt -check + validate во всех моду�
 
 `Dockerfile` из 3 стадий:
 
-1. `builder` — ставит зависимости API из `requirements-api.txt` в venv `/opt/venv`;
-2. `dvc` — тянет модели и `X_train.csv` через `dvc pull` (версии из `dvc.lock`);
-3. `runtime` — финальный образ: venv, модели и `src/`, запуск от non-root `app` (uid 10001),
+1. `builder` - ставит зависимости API из `requirements-api.txt` в venv `/opt/venv`;
+2. `dvc` - тянет модели и `X_train.csv` через `dvc pull` (версии из `dvc.lock`);
+3. `runtime` - финальный образ: venv, модели и `src/`, запуск от non-root `app` (uid 10001),
    `HEALTHCHECK` на `/healthcheck` через urllib (без curl).
 
 Разделение зависимостей (API-набор вместо полного с torch) сильно уменьшает образ.
@@ -324,6 +352,7 @@ make docker-compose-down
 
 ```bash
 # 1. addons
+minikube start
 minikube addons enable ingress
 minikube addons enable metrics-server
 
@@ -348,7 +377,7 @@ curl -u admin:<пароль> http://credit-scoring.local/            # форм�
 curl -u admin:<пароль> http://credit-scoring.local/api/healthcheck
 
 # 6. HPA под нагрузкой — в одном терминале следим, в другом грузим
-kubectl get hpa,pods -n credit-scoring --watch
+watch -n 2 kubectl get hpa,pods -n credit-scoring
 make bench-cpu
 ```
 
@@ -365,7 +394,7 @@ GitHub Actions, три workflow в `.github/workflows/`:
 | `canary-release.yml` | по тегам `v*` | демонстрация canary-стратегии (10% → 50% → 100% + авто-rollback) |
 
 Зависимости в CI разделены, чтобы не тянуть torch туда, где он не нужен: `code-quality`
-и `security` ставят `requirements-dev.txt`, `data-validation` — `requirements-data.txt`,
+и `security` ставят `requirements-dev.txt`, `data-validation` - `requirements-data.txt`,
 полный `requirements.txt` ставят только `model-build` и `test`.
 
 Уточнения по честности:
@@ -373,7 +402,7 @@ GitHub Actions, три workflow в `.github/workflows/`:
 - **Security-сканы отчётные.** `bandit`, `pip-audit`, `checkov`, Trivy запускаются и дают
   отчёт (Trivy — в GitHub Security через SARIF), но собранный пайплайн не блокируют
   (жёсткого гейта по уязвимостям нет).
-- **Canary — демонстрация стратегии.** `canary-release.yml` использует Istio
+- **Canary - демонстрация стратегии.** `canary-release.yml` использует Istio
   (VirtualService/DestinationRule) и боевой кластер по `KUBECONFIG`. В локальном
   minikube/kind проекта Istio не ставится, поэтому workflow показывает схему постепенного
   раскатывания и авто-rollback, но не запускается на этом стенде как есть.
@@ -429,7 +458,7 @@ flowchart LR
 Метрики приложения (`scoring_requests_total`, `scoring_errors_total`,
 `scoring_latency_seconds`, `scoring_predictions_total`, `scoring_probability`) отдаются на
 `/metrics` через `prometheus_client`. На дашборде есть панели модели: доля решений «дефолт»
-и распределение вероятностей. Логи — JSON в stdout (без персональных данных клиента),
+и распределение вероятностей. Логи - JSON в stdout (без персональных данных клиента),
 Promtail собирает их в Loki, смотрятся в Grafana рядом с метриками.
 
 Метрики считаются в рамках одного процесса uvicorn (один воркер на под) — при масштабировании
@@ -449,8 +478,12 @@ curl http://localhost:8000/metrics      # строки scoring_*
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
-helm install monitoring prometheus-community/kube-prometheus-stack \
-  -n monitoring --create-namespace -f monitoring/values-local.yaml
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --version 94.5.0 \
+  -n monitoring --create-namespace \
+  -f infrastructure/modules/monitoring/values.yaml \
+  -f monitoring/values-local.yaml \
+  --set grafana.adminPassword=admin123
 
 kubectl apply -f k8s/monitoring-probe.yaml -f k8s/monitoring-ingress.yaml \
   -f k8s/monitoring-servicemonitor.yaml -f k8s/monitoring-alerts.yaml
@@ -459,6 +492,8 @@ make loki-up                            # Loki + Promtail (datasource Loki: http
 
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
 ```
+
+Заходим на http://localhost:3000/
 
 Проверка алерта (роняем API — `ApiDown` переходит в firing, затем resolved):
 
@@ -476,7 +511,7 @@ kubectl scale deploy/credit-scoring-api -n credit-scoring --replicas=2
 ### 6.1 Data drift через Evidently
 
 `src/models/evidently_report.py` (Evidently 0.7+, `from evidently import Report`).
-Эталон — сырой `data/processed/test.csv` (23 признака); current — тот же test с
+Эталон - сырой `data/processed/test.csv` (23 признака); current - тот же test с
 синтетическим сдвигом 14 числовых признаков (×1.5 + часть std), категориальные не трогаем.
 Строится `Report([DataDriftPreset()])`, сохраняются `monitoring/reports/drift_report.html`
 и `drift.json`, печатается доля дрейфующих признаков. На сдвиге стабильно 14/23.
@@ -544,13 +579,13 @@ DAG `credit_scoring_retraining` (`src/airflow/dags/credit_scoring_dag.py`, си�
 check_drift >> retrain >> validate >> deploy
 ```
 
-- **check_drift** (`ShortCircuitOperator`) — продолжает, только если доля дрейфующих
+- **check_drift** (`ShortCircuitOperator`) - продолжает, только если доля дрейфующих
   признаков выше порога 0.3 (Evidently из этапа 6.1) или запуск форсирован
-  (`conf={"force": true}`). Без дрифта ветка останавливается — переобучение не запускается.
-- **retrain** — NN → ONNX → INT8 в отдельную папку `models/candidate` (прод `models/` не трогаем).
-- **validate** — автотест кандидата (`validate_candidate.py`): сверка ONNX, ROC-AUC не хуже
+  (`conf={"force": true}`). Без дрифта ветка останавливается - переобучение не запускается.
+- **retrain** - NN → ONNX → INT8 в отдельную папку `models/candidate` (прод `models/` не трогаем).
+- **validate** - автотест кандидата (`validate_candidate.py`): сверка ONNX, ROC-AUC не хуже
   champion, latency.
-- **deploy** — регистрация новой версии в MLflow Registry.
+- **deploy** - регистрация новой версии в MLflow Registry.
 
 Триггеры: по расписанию (`schedule="@weekly"`), по дрифту (ShortCircuit), ручной/webhook
 через `conf={"force": true}`.
@@ -572,15 +607,15 @@ make airflow-down
 ## Этап 8. Документация
 
 - `README.md` — этот файл: обзор, запуск и проверка по каждому этапу.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — схема системы (mermaid) и короткие
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - схема системы (mermaid) и короткие
   обоснования ключевых решений (почему minikube, ONNX, INT8/CPU, DVC, Loki, Airflow).
-- [docs/RUNBOOK.md](docs/RUNBOOK.md) — что делать при каждом алерте мониторинга.
-- [BENCHMARK.md](BENCHMARK.md) — полный отчёт этапа 1.5.
+- [docs/RUNBOOK.md](docs/RUNBOOK.md) - что делать при каждом алерте мониторинга.
+- [BENCHMARK.md](BENCHMARK.md) - полный отчёт этапа 1.5.
 
 ### Проверка
 
 ```bash
-# читаются глазами
+
 less docs/ARCHITECTURE.md
 less docs/RUNBOOK.md
 less BENCHMARK.md

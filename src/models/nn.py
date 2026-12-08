@@ -19,6 +19,8 @@ from sklearn.preprocessing import StandardScaler
 import torch
 from torch import nn, optim
 
+torch.manual_seed(42)
+
 os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
 
 path = Path(__file__).resolve().parent
